@@ -39,9 +39,11 @@ const lobbyHint = requiredElement<HTMLElement>("#lobby-hint");
 const carButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-car-id]"));
 const surfaceOwner = requiredElement<HTMLElement>("#surface-owner");
 const surfaceOptions = requiredElement<HTMLElement>("#surface-options");
-const practiceSurfaceRow = requiredElement<HTMLElement>("#practice-surface-row");
+const practiceOptions = requiredElement<HTMLElement>("#practice-options");
+const practiceCar = requiredElement<HTMLSelectElement>("#practice-car");
 const practiceSurface = requiredElement<HTMLSelectElement>("#practice-surface");
 const surfaceIds = Object.keys(ARENA_SURFACES) as ArenaSurface[];
+const carIds = Object.keys(VEHICLES) as VehicleClass[];
 const matchOverlay = requiredElement<HTMLElement>("#match-overlay");
 const overlayTitle = requiredElement<HTMLElement>("#overlay-title");
 const overlayDetail = requiredElement<HTMLElement>("#overlay-detail");
@@ -70,8 +72,9 @@ let rejoinCode: string | undefined;
 let pending = false;
 let latestSnapshot: WorldSnapshot | undefined;
 let followedId: string | undefined;
-// The last surface this player picked; new rooms start on it.
+// The last surface and car this player picked; new rooms start with them.
 let preferredSurface: ArenaSurface = DEFAULT_SURFACE;
+let preferredCar: VehicleClass = carIds[0];
 
 nicknameInput.maxLength = MATCH.maxNicknameLength;
 const surfaceButtons = surfaceIds.map((id) => {
@@ -88,6 +91,13 @@ const surfaceButtons = surfaceIds.map((id) => {
 });
 for (const id of surfaceIds) {
   practiceSurface.append(new Option(`${ARENA_SURFACES[id].name} · ${ARENA_SURFACES[id].hint}`, id));
+}
+for (const id of carIds) {
+  practiceCar.append(new Option(VEHICLES[id].name, id));
+}
+
+function myPlayer(state: RoomState | null) {
+  return state?.players.find((player) => player.id === socket.id);
 }
 for (const button of carButtons) {
   const config = VEHICLES[button.dataset.carId as VehicleClass];
@@ -219,18 +229,23 @@ function renderRoomPanel(): void {
   roomMembers.textContent = room?.mode === "multiplayer" ? `${room.players.length} / ${MAX_PLAYERS} players` :
     room?.mode === "practice" ? "1 driver · 2 targets" : "";
   practiceButton.textContent = room?.mode === "practice" ? "Reset practice" : "Practice";
-  practiceSurfaceRow.hidden = room?.mode !== "practice";
+  practiceOptions.hidden = room?.mode !== "practice";
   practiceSurface.disabled = !enabled;
+  practiceCar.disabled = !enabled;
+  const me = myPlayer(room);
   if (room) {
     practiceSurface.value = room.surface;
+  }
+  if (me) {
+    practiceCar.value = me.carId;
   }
 
   legend.replaceChildren();
   legend.hidden = room?.mode === "multiplayer" && room.matchState === "LOBBY";
-  const entries = room?.mode === "practice" ? [
-    { name: "Compact (you)", color: VEHICLES.compact.color },
-    { name: "Niva", color: VEHICLES.niva.color },
-    { name: "Heavy SUV", color: VEHICLES.heavy.color },
+  // Practice targets are the two classes the driver did not choose.
+  const entries = room?.mode === "practice" && me ? [
+    { name: `${VEHICLES[me.carId].name} (you)`, color: me.color },
+    ...carIds.filter((id) => id !== me.carId).map((id) => ({ name: VEHICLES[id].name, color: VEHICLES[id].color })),
   ] : room?.players.map((player) => ({
     name: `${player.name}${player.id === socket.id ? " (you)" : ""} · ${VEHICLES[player.carId].name}`,
     color: player.color,
@@ -398,9 +413,9 @@ function requestRoom(action: () => void): void {
 }
 
 practiceButton.addEventListener("click", () =>
-  requestRoom(() => socket.emit("room:create", "practice", nicknameInput.value.trim(), preferredSurface)));
+  requestRoom(() => socket.emit("room:create", "practice", nicknameInput.value.trim(), preferredSurface, preferredCar)));
 createButton.addEventListener("click", () =>
-  requestRoom(() => socket.emit("room:create", "multiplayer", nicknameInput.value.trim(), preferredSurface)));
+  requestRoom(() => socket.emit("room:create", "multiplayer", nicknameInput.value.trim(), preferredSurface, preferredCar)));
 leaveButton.addEventListener("click", () => requestRoom(() => socket.emit("room:leave")));
 joinForm.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -408,12 +423,20 @@ joinForm.addEventListener("submit", (event) => {
   requestRoom(() => socket.emit("room:join", code, nicknameInput.value.trim()));
 });
 
-for (const button of carButtons) {
-  button.addEventListener("click", () => {
-    const carId = button.dataset.carId as VehicleClass;
+function chooseCar(carId: VehicleClass): void {
+  preferredCar = carId;
+  if (myPlayer(room)?.carId !== carId) {
     requestRoom(() => socket.emit("player:selectCar", carId));
-  });
+  }
 }
+for (const button of carButtons) {
+  button.addEventListener("click", () => chooseCar(button.dataset.carId as VehicleClass));
+}
+practiceCar.addEventListener("change", () => {
+  chooseCar(practiceCar.value as VehicleClass);
+  // Return focus so arrow keys drive the car instead of changing the selection.
+  view.focus();
+});
 function chooseSurface(surface: ArenaSurface): void {
   preferredSurface = surface;
   if (room?.surface !== surface) {
@@ -445,7 +468,7 @@ socket.on("connect", () => {
       codeInput.value = rejoinCode;
       socket.emit("room:join", rejoinCode, nicknameInput.value.trim());
     } else {
-      socket.emit("room:create", "practice", nicknameInput.value.trim(), preferredSurface);
+      socket.emit("room:create", "practice", nicknameInput.value.trim(), preferredSurface, preferredCar);
     }
   });
 });
@@ -454,8 +477,9 @@ socket.on("room:state", (state) => {
   const changedRoom = room?.code !== state?.code;
   const changedRound = room?.round !== state?.round;
   const changedPhase = room?.matchState !== state?.matchState;
-  // Practice restarts in place when its surface changes.
-  const restartedPractice = state?.mode === "practice" && room?.code === state.code && room.surface !== state.surface;
+  // Practice restarts in place when its surface or the driver's car changes.
+  const restartedPractice = state?.mode === "practice" && room?.code === state.code &&
+    (room.surface !== state.surface || myPlayer(room)?.carId !== myPlayer(state)?.carId);
   room = state;
   rejoinCode = state?.mode === "multiplayer" ? state.code : undefined;
   pending = false;

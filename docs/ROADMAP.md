@@ -169,3 +169,14 @@ The game is accessible through a public URL.
 - [x] The host chooses the surface in the lobby. Practice switches surface and restarts on the spot.
 - [x] Each surface has its own deck texture and finish. The HUD shows the current surface.
 - [x] Tests check that each slipperier surface has weaker acceleration and braking and more sliding. They also cover host-only, lobby-only, invalid values and practice restarts. Concrete handling is unchanged, and the existing tests still pass.
+
+## Recognizable car models
+
+- [x] Replace the generic cars with low-poly models of a hatchback (Compact), a Niva-style 4x4 and a boxy off-roader (Heavy SUV), with no brand logos.
+- [x] Match collider heights to the new proportions and derive wheel spin from each model's tyre radius.
+- [x] Each GLB stays under 250 KB. Model, physics and match tests pass, and a headless browser screenshot shows all three cars painted in player colors.
+
+## Practice car choice
+
+- [x] Practice drivers choose Compact, Niva or Heavy SUV from the room panel. The other two classes become targets, and practice restarts on the spot.
+- [x] The choice carries over to Reset practice and newly created rooms. Tests cover the target set, colors, revival after elimination, invalid classes and the creator's initial car.

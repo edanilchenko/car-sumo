@@ -44,6 +44,7 @@ export function createVehicleVisual(player: PlayerSnapshot): VehicleVisual {
   let disposed = false;
   let paintedMaterial: THREE.MeshStandardMaterial | undefined;
   let wheelPivots: THREE.Object3D[] = [];
+  let wheelRadius = config.height * 0.25;
 
   // A small fallback remains available while the GLB loads or if a request fails.
   const fallback = new THREE.Mesh(
@@ -90,6 +91,9 @@ export function createVehicleVisual(player: PlayerSnapshot): VehicleVisual {
         object.material = Array.isArray(material) ? material.map(recolor) : recolor(material);
       }
     });
+    if (wheelPivots[0]) {
+      wheelRadius = new THREE.Box3().setFromObject(wheelPivots[0]).getSize(new THREE.Vector3()).y / 2;
+    }
     root.add(model);
   });
 
@@ -100,7 +104,6 @@ export function createVehicleVisual(player: PlayerSnapshot): VehicleVisual {
       root.quaternion.set(snapshot.rotation.x, snapshot.rotation.y, snapshot.rotation.z, snapshot.rotation.w);
       const { y, w } = snapshot.rotation;
       const forwardSpeed = snapshot.velocity.x * (-2 * y * w) + snapshot.velocity.z * (2 * y * y - 1);
-      const wheelRadius = config.height * (snapshot.carId === "compact" ? 0.31 : snapshot.carId === "niva" ? 0.30 : 0.29);
       for (const wheel of wheelPivots) {
         wheel.rotation.x -= forwardSpeed * delta / wheelRadius;
       }

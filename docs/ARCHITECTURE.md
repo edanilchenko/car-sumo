@@ -284,3 +284,37 @@ before. Vehicle tuning stays per class. The surface scales it.
   and practice reset spawns cars again.
 - The client changes only the deck's procedural texture, roughness and
   metalness. Collider sizes stay the same.
+
+## Recognizable car models
+
+- `assets/cars/generate_models.py` builds all three GLB files in Blender.
+  Compact is a hatchback, Niva is the compact Soviet 4x4 and Heavy SUV is a
+  boxy German off-roader. The shapes copy recognizable proportions and
+  features but have no manufacturer badges or logos.
+- Each body is a side outline extruded across the car. It has cut-out wheel
+  arches, a tapered glasshouse, flat window panes and bevelled detail boxes.
+  Area-weighted custom normals keep large panels flat while bevelled edges
+  shade round. Including wheels, the models have about 3,900 (Compact),
+  4,700 (Niva) and 6,600 (Heavy SUV) triangles. Each file is under 250 KB.
+- Collider heights match the models: Compact 1.35 m, Niva 1.7 m and
+  Heavy SUV 1.95 m. Width, length, mass and handling are unchanged. Car
+  rotation stays locked to yaw, so the taller boxes do not change
+  collisions or tipping.
+- The client measures each wheel's radius from its pivot when the model
+  loads. Wheel spin always matches the model's tyre size.
+- Regenerate with
+  `blender --background --factory-startup --python assets/cars/generate_models.py -- assets/cars`
+  (Blender 4.1 or newer). The client model test checks the result against
+  the collider sizes.
+
+## Practice car choice
+
+- In practice, `player:selectCar` works at any time. It respawns the
+  driver in the chosen class and replaces the targets with the other two
+  classes (`practice-<class>`). The surface stays the same. In multiplayer
+  rooms the event is still lobby-only.
+- In practice every car uses its class color, so the driver never shares a
+  color with a target. Multiplayer keeps the per-slot player colors.
+- `room:create` accepts an optional initial car for the creator. The client
+  sends the last car the player picked, whether in practice or a lobby, so
+  Reset practice and new rooms keep that choice.

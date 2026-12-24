@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import RAPIER from "@dimforge/rapier3d-compat";
-import { MATCH, MAX_PLAYERS, NEUTRAL_INPUT, SIMULATION } from "@car-sumo/shared";
+import { MATCH, MAX_PLAYERS, NEUTRAL_INPUT, SIMULATION, VEHICLES } from "@car-sumo/shared";
 import { RoomManager, type GameRoom } from "./rooms.js";
 
 await RAPIER.init();
@@ -130,6 +130,47 @@ test("two independent inputs only affect their room and stale or foreign inputs 
       room.step(MATCH.countdownSeconds * 1000 + tick * 1000 / SIMULATION.tickRate);
     }
     assert.ok(Math.abs(room.snapshot(120, 2000).players[0].velocity.z) < beforeTimeout);
+  } finally {
+    manager.dispose();
+  }
+});
+
+test("practice drivers pick any car and the other two classes become targets", () => {
+  const manager = new RoomManager();
+  try {
+    assert.equal(manager.create("x", "practice", "", undefined, "tank").ok, false);
+    const created = manager.create("a", "practice", "", "ice", "heavy");
+    assert.ok(created.ok);
+    const room = created.room;
+    const cars = () => room.snapshot(0, 0).players.map(({ id, carId, color }) => ({ id, carId, color }));
+    assert.equal(room.state().surface, "ice");
+    assert.deepEqual(cars(), [
+      { id: "a", carId: "heavy", color: VEHICLES.heavy.color },
+      { id: "practice-compact", carId: "compact", color: VEHICLES.compact.color },
+      { id: "practice-niva", carId: "niva", color: VEHICLES.niva.color },
+    ]);
+
+    let now = 0;
+    for (let tick = 0; tick < 600 && room.state().players[0].alive; tick++) {
+      now += 1000 / SIMULATION.tickRate;
+      room.acceptInput("a", { ...NEUTRAL_INPUT, sequence: tick, throttle: 1 }, now);
+      room.step(now);
+    }
+    assert.equal(room.state().players[0].alive, false);
+
+    assert.equal(room.selectCar("a", "niva"), undefined);
+    assert.equal(room.state().players[0].alive, true);
+    assert.equal(room.state().players[0].carId, "niva");
+    assert.equal(room.state().players[0].color, VEHICLES.niva.color);
+    assert.deepEqual(cars().map(({ carId }) => carId), ["niva", "compact", "heavy"]);
+    assert.ok(room.snapshot(0, 0).players.every((player) => player.alive));
+    assert.equal(room.state().surface, "ice");
+    assert.match(room.selectCar("a", "__proto__")!, /Invalid/);
+    assert.match(room.setReady("a", true)!, /lobby/);
+
+    const multiplayer = manager.create("b", "multiplayer", "", undefined, "heavy");
+    assert.ok(multiplayer.ok);
+    assert.equal(multiplayer.room.state().players[0].carId, "heavy");
   } finally {
     manager.dispose();
   }

@@ -17,6 +17,10 @@ function validSurface(value: unknown): value is ArenaSurface {
   return typeof value === "string" && Object.hasOwn(ARENA_SURFACES, value);
 }
 
+function validCar(value: unknown): value is VehicleClass {
+  return typeof value === "string" && Object.hasOwn(VEHICLES, value);
+}
+
 function validNickname(value: unknown): value is string {
   return typeof value === "string" && value.trim().length <= MATCH.maxNicknameLength &&
     !/[\u0000-\u001f\u007f]/.test(value);
@@ -59,7 +63,7 @@ export class GameRoom {
     return this.mode === "multiplayer" && this.matchState === "LOBBY";
   }
 
-  addPlayer(id: string, nickname = ""): boolean {
+  addPlayer(id: string, nickname = "", preferredCar?: VehicleClass): boolean {
     if (this.members.has(id) ||
       this.playerCount >= (this.mode === "practice" ? 1 : MAX_PLAYERS) ||
       (this.mode === "multiplayer" && !this.canJoin)) {
@@ -72,7 +76,7 @@ export class GameRoom {
       return false;
     }
 
-    const carId = CAR_ORDER[slot % CAR_ORDER.length];
+    const carId = preferredCar ?? CAR_ORDER[slot % CAR_ORDER.length];
     const member: Member = {
       id,
       name: nickname.trim() || `Player ${slot + 1}`,
@@ -95,6 +99,8 @@ export class GameRoom {
   }
 
   private resetPractice(member: Member): void {
+    // The driver and the two targets each use their own class color.
+    member.color = VEHICLES[member.carId].color;
     member.alive = true;
     member.input = NEUTRAL_INPUT;
     member.lastInputAt = -Infinity;
@@ -102,8 +108,8 @@ export class GameRoom {
     this.inputs.clear();
     this.world.reset([
       { id: member.id, carId: member.carId, color: member.color },
-      { id: "practice-niva", carId: "niva" },
-      { id: "practice-heavy", carId: "heavy" },
+      ...CAR_ORDER.filter((carId) => carId !== member.carId)
+        .map((carId) => ({ id: `practice-${carId}`, carId })),
     ], this.surface);
   }
 
@@ -125,14 +131,18 @@ export class GameRoom {
 
   selectCar(id: string, value: unknown): string | undefined {
     const member = this.members.get(id);
-    if (!member || !this.canJoin) {
+    if (!member || (this.mode === "multiplayer" && !this.canJoin)) {
       return "Cars can be selected in the lobby.";
     }
-    if (typeof value !== "string" || !Object.hasOwn(VEHICLES, value)) {
+    if (!validCar(value)) {
       return "Invalid vehicle class.";
     }
-    if (member.carId !== value) {
-      member.carId = value as VehicleClass;
+    if (this.mode === "practice") {
+      // Practice restarts with the new car, and the other two classes become targets.
+      member.carId = value;
+      this.resetPractice(member);
+    } else if (member.carId !== value) {
+      member.carId = value;
       member.ready = false;
     }
     return undefined;
@@ -371,7 +381,8 @@ export class RoomManager {
     return this.memberships.get(id);
   }
 
-  create(id: string, mode: unknown, nickname: unknown = "", requestedSurface?: unknown): RoomResult {
+  create(id: string, mode: unknown, nickname: unknown = "", requestedSurface?: unknown,
+    requestedCar?: unknown): RoomResult {
     const surface = requestedSurface ?? DEFAULT_SURFACE;
     if (mode !== "practice" && mode !== "multiplayer") {
       return { ok: false, error: "Invalid room type." };
@@ -382,6 +393,10 @@ export class RoomManager {
     if (!validSurface(surface)) {
       return { ok: false, error: "Invalid arena surface." };
     }
+    const carId = requestedCar ?? undefined;
+    if (carId !== undefined && !validCar(carId)) {
+      return { ok: false, error: "Invalid vehicle class." };
+    }
 
     let code: string;
     do {
@@ -389,7 +404,7 @@ export class RoomManager {
     } while (this.rooms.has(code));
 
     const room = new GameRoom(code, mode, surface);
-    if (!room.addPlayer(id, nickname)) {
+    if (!room.addPlayer(id, nickname, carId)) {
       room.dispose();
       return { ok: false, error: "Could not create room." };
     }

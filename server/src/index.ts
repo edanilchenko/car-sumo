@@ -76,8 +76,8 @@ io.on("connection", (socket) => {
     socket.emit("bootstrap:pong");
   });
 
-  socket.on("room:create", (mode, nickname, surface) => {
-    enterRoom(socket, rooms.create(socket.id, mode, nickname, surface));
+  socket.on("room:create", (mode, nickname, surface, carId) => {
+    enterRoom(socket, rooms.create(socket.id, mode, nickname, surface, carId));
   });
 
   socket.on("room:join", (code, nickname) => {

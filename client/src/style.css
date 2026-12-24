@@ -450,7 +450,7 @@ kbd {
   color: #aabac7;
 }
 
-.surface-row {
+.practice-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -460,7 +460,7 @@ kbd {
   font-size: 11px;
 }
 
-.surface-row select {
+.practice-row select {
   flex: 1;
   max-width: 140px;
   min-height: 29px;
@@ -473,7 +473,7 @@ kbd {
   background: #263e50;
 }
 
-.surface-row select:disabled {
+.practice-row select:disabled {
   opacity: 0.45;
 }
 

@@ -59,7 +59,7 @@ export const VEHICLES = {
     name: "Compact",
     color: 0xf48135,
     width: 1.8,
-    height: 1.1,
+    height: 1.35,
     length: 3.8,
     mass: 900,
     engineForce: 6500,
@@ -74,7 +74,7 @@ export const VEHICLES = {
     name: "Niva",
     color: 0x43ae94,
     width: 2,
-    height: 1.3,
+    height: 1.7,
     length: 4.1,
     mass: 1300,
     engineForce: 8500,
@@ -89,7 +89,7 @@ export const VEHICLES = {
     name: "Heavy SUV",
     color: 0x6499e4,
     width: 2.25,
-    height: 1.45,
+    height: 1.95,
     length: 4.6,
     mass: 2200,
     engineForce: 11000,
@@ -189,7 +189,7 @@ export interface WorldSnapshot {
 
 export interface ClientToServerEvents {
   "bootstrap:ping": () => void;
-  "room:create": (mode: RoomMode, nickname?: string, surface?: ArenaSurface) => void;
+  "room:create": (mode: RoomMode, nickname?: string, surface?: ArenaSurface, carId?: VehicleClass) => void;
   "room:join": (code: string, nickname?: string) => void;
   "room:leave": () => void;
   "player:selectCar": (carId: VehicleClass) => void;

@@ -23,10 +23,16 @@
         <button type="button" id="create-button">Create room</button>
         <button type="button" id="practice-button">Practice</button>
       </div>
-      <label id="practice-surface-row" class="surface-row" hidden>
-        <span>Arena surface</span>
-        <select id="practice-surface"></select>
-      </label>
+      <div id="practice-options" hidden>
+        <label class="practice-row">
+          <span>Your car</span>
+          <select id="practice-car"></select>
+        </label>
+        <label class="practice-row">
+          <span>Arena surface</span>
+          <select id="practice-surface"></select>
+        </label>
+      </div>
       <form id="join-form" class="join-form">
         <input id="room-code" aria-label="Room code" placeholder="Room code" maxlength="6" autocomplete="off" spellcheck="false" required />
         <button type="submit" id="join-button">Join</button>

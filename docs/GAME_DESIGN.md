@@ -34,6 +34,8 @@ to push each other off the edge.
 - Falling below the arena eliminates a player.
 - Players spawn facing the center.
 - Arena shrinking is optional after MVP.
+- Practice lets the driver pick any of the three cars; the other two
+  appear as targets.
 - Selectable surface, from most to least grip: Rubber, Concrete (default),
   Wet, Ice. Slippery surfaces accelerate and brake more weakly. Cars drift
   wider in turns, and pushed cars glide farther. The host picks the surface
