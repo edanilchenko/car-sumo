@@ -169,6 +169,12 @@ export class GameRoom {
     return undefined;
   }
 
+  requestBoost(id: string): void {
+    if (this.matchState === "PLAYING" && this.members.get(id)?.alive) {
+      this.world.requestBoost(id);
+    }
+  }
+
   acceptInput(id: string, message: unknown, now: number): boolean {
     const member = this.members.get(id);
     if (this.matchState !== "PLAYING" || !member?.alive) {

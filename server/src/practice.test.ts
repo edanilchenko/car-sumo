@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import RAPIER from "@dimforge/rapier3d-compat";
-import { ARENA, NEUTRAL_INPUT, VEHICLES, type InputState, type VehicleClass } from "@car-sumo/shared";
+import { ARENA, BOOST, NEUTRAL_INPUT, SIMULATION, VEHICLES, type InputState, type VehicleClass } from "@car-sumo/shared";
 import { validateInput } from "./input.js";
 import { ArenaWorld, spawnPosition } from "./physics.js";
 
@@ -40,6 +40,62 @@ test("the car accelerates, steers, and brakes on the arena", () => {
   const reverse = step(90, { throttle: -1, brake: 1 });
   assert.ok(reverse.position.z > ARENA.spawnRadius + 2);
   assert.ok(reverse.velocity.z > 3);
+});
+
+test("a boost accelerates once, then requires a full recharge before another tap", () => {
+  const world = new ArenaWorld();
+  try {
+    const entries = [{ id: "driver", carId: "compact" }] as const;
+    world.reset(entries);
+    const idle = new Map<string, InputState>();
+    world.requestBoost("driver");
+    for (let i = 0; i < BOOST.durationTicks; i++) {
+      world.step(idle);
+      world.requestBoost("driver");
+    }
+    const burst = world.snapshots()[0];
+    assert.ok(burst.velocity.z < -7);
+    assert.equal(burst.boostTicks, BOOST.cooldownTicks + 1);
+    world.step(idle);
+    const cooling = world.snapshots()[0];
+    assert.equal(cooling.boostTicks, BOOST.cooldownTicks);
+    assert.ok(cooling.velocity.z > burst.velocity.z);
+
+    for (let i = 0; i < BOOST.cooldownTicks; i++) {
+      world.requestBoost("driver");
+      world.step(idle);
+    }
+    const ready = world.snapshots()[0];
+    assert.equal(ready.boostTicks, 0);
+    world.requestBoost("driver");
+    world.step(idle);
+    assert.ok(world.snapshots()[0].velocity.z < ready.velocity.z - 0.2);
+
+    world.reset(entries);
+    assert.equal(world.snapshots()[0].boostTicks, 0);
+  } finally {
+    world.dispose();
+  }
+});
+
+test("braking cancels boost and blocks activation on all chassis", () => {
+  const world = new ArenaWorld();
+  try {
+    for (const carId of Object.keys(VEHICLES) as VehicleClass[]) {
+      world.reset([{ id: "driver", carId }]);
+      const brake = new Map([["driver", { ...NEUTRAL_INPUT, brake: 1, throttle: -1 }]]);
+      world.requestBoost("driver");
+      world.step(brake);
+      assert.equal(world.snapshots()[0].boostTicks, 0);
+      world.requestBoost("driver");
+      world.step(new Map([["driver", { ...NEUTRAL_INPUT, throttle: 1 }]]));
+      assert.ok(world.snapshots()[0].velocity.z < -0.1);
+      world.step(new Map([["driver", { ...NEUTRAL_INPUT, handbrake: true }]]));
+      assert.equal(world.snapshots()[0].boostTicks, BOOST.cooldownTicks);
+    }
+  } finally {
+    world.dispose();
+  }
 });
 
 test("spawn positions are spaced around the arena and face its center", () => {
@@ -114,6 +170,64 @@ test("each vehicle class can push a target off the platform without falling", ()
 
     world.reset(entries);
     assert.ok(world.snapshots().every((player) => player.alive));
+  }
+});
+
+test("tight turns keep each chassis on the deck all the way to the rim", () => {
+  const world = new ArenaWorld();
+  try {
+    for (const carId of Object.keys(VEHICLES) as VehicleClass[]) {
+      for (const steering of [-1, 1]) {
+        world.reset([{ id: "driver", carId }]);
+        const inputs = new Map([["driver", { ...NEUTRAL_INPUT, throttle: 1, steering }]]);
+        // The old cylinder lost contact on the Niva after ~210 ticks at radius 20 m.
+        for (let tick = 0; tick < SIMULATION.tickRate * 10; tick++) {
+          world.step(inputs);
+          const { position, alive } = world.snapshots()[0];
+          const radius = Math.hypot(position.x, position.z);
+          if (radius > ARENA.radius) {
+            break;
+          }
+          assert.ok(alive && position.y >= VEHICLES[carId].height / 2 - 0.02,
+            `${carId} sank at radius ${radius} on tick ${tick}, steering ${steering}`);
+        }
+      }
+    }
+  } finally {
+    world.dispose();
+  }
+});
+
+test("chassis overhang stays supported and falls clear on straight and diagonal exits", () => {
+  const world = new ArenaWorld();
+  const reverse = new Map([["driver", { ...NEUTRAL_INPUT, throttle: -1, brake: 1 }]]);
+  try {
+    for (const carId of Object.keys(VEHICLES) as VehicleClass[]) {
+      const car = VEHICLES[carId];
+      for (const slot of [0, 1]) {
+        world.reset([]);
+        world.spawn({ id: "driver", carId }, slot, 8);
+        let overhanging = false;
+        let falling = false;
+        for (let tick = 0; tick < SIMULATION.tickRate * 6; tick++) {
+          world.step(reverse);
+          const { position, velocity } = world.snapshots()[0];
+          const radius = Math.hypot(position.x, position.z);
+          if (radius > ARENA.radius && radius < ARENA.radius + car.length / 2 - 0.1) {
+            overhanging = true;
+            assert.ok(position.y >= car.height / 2 - 0.02);
+          }
+          if (velocity.y < -0.1 && radius > ARENA.radius) {
+            falling = true;
+            assert.ok(radius < ARENA.radius + Math.hypot(car.width, car.length) / 2 + 0.3);
+            break;
+          }
+        }
+        assert.ok(overhanging && falling, `${carId} at slot ${slot} must drive over the edge and fall`);
+      }
+    }
+  } finally {
+    world.dispose();
   }
 });
 

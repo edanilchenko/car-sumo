@@ -42,6 +42,7 @@ to push each other off the edge.
 - A / Left: steer left
 - D / Right: steer right
 - Space: handbrake
+- Tap either Shift for a 0.6 s forward boost, then wait 4 s to recharge. Braking cancels the burst.
 
 ## Cars
 

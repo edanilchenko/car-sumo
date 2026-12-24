@@ -1,6 +1,6 @@
 import { io, type Socket } from "socket.io-client";
 import {
-  MATCH, MAX_PLAYERS, SIMULATION, VEHICLES,
+  BOOST, MATCH, MAX_PLAYERS, SIMULATION, VEHICLES,
   type ClientToServerEvents, type RoomState, type ServerToClientEvents, type VehicleClass, type WorldSnapshot,
 } from "@car-sumo/shared";
 import { createArenaView } from "./scene";
@@ -49,6 +49,7 @@ const hudCar = requiredElement<HTMLElement>("#hud-car");
 const hudTimer = requiredElement<HTMLElement>("#hud-timer");
 const hudAlive = requiredElement<HTMLElement>("#hud-alive");
 const hudSpeed = requiredElement<HTMLElement>("#hud-speed");
+const boostStatus = requiredElement<HTMLElement>("#boost-status");
 const speedFill = requiredElement<HTMLElement>("#speed-fill");
 const soundButton = requiredElement<HTMLButtonElement>("#sound-button");
 const audio = new GameAudio();
@@ -232,6 +233,20 @@ function renderHud(snapshot: WorldSnapshot): void {
   hudAlive.textContent = `${alive} / ${snapshot.players.length}`;
   hudSpeed.textContent = target ? String(Math.round(speed * 3.6)) : "—";
   speedFill.style.width = config ? `${Math.min(speed / config.maxSpeed, 1) * 100}%` : "0%";
+  if (me?.alive) {
+    const ticks = me.boostTicks;
+    if (ticks > BOOST.cooldownTicks) {
+      boostStatus.textContent = "Active";
+      boostStatus.dataset.state = "active";
+    } else if (ticks > 0) {
+      const seconds = Math.ceil(ticks * 10 / SIMULATION.tickRate) / 10;
+      boostStatus.textContent = `${seconds.toFixed(1)}s`;
+      boostStatus.dataset.state = "charging";
+    } else {
+      boostStatus.textContent = "Ready";
+      boostStatus.dataset.state = "ready";
+    }
+  }
   driveControls.hidden = !me?.alive;
   spectatorControls.hidden = Boolean(me?.alive) || alive < 2;
   controls.hidden = snapshot.matchState !== "PLAYING" || (driveControls.hidden && spectatorControls.hidden);
@@ -305,6 +320,10 @@ window.addEventListener("keydown", (event) => {
   }
   if ((event.code === "KeyQ" || event.code === "KeyE") && !isDriver && !event.repeat) {
     changeSpectator(event.code === "KeyQ" ? -1 : 1);
+  }
+  if ((event.code === "ShiftLeft" || event.code === "ShiftRight") && isDriver &&
+      !event.repeat && socket.connected && !pending) {
+    socket.emit("player:boost");
   }
   if (controlKeys.has(event.code) && isDriver) {
     event.preventDefault();

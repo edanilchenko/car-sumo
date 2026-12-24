@@ -50,6 +50,7 @@ Clients send inputs, never vehicle transforms.
 - player:ready
 - match:start
 - player:input
+- player:boost
 
 ## Server-to-Client Events
 
@@ -82,6 +83,7 @@ Validate and clamp all input values.
   - rotation
   - velocity
   - alive
+  - boostTicks
 
 ## Match State Machine
 
@@ -239,3 +241,21 @@ npm run build --workspace @car-sumo/client
 - Rapier collision-start events between vehicle colliders generate impact cues using their pre-step relative speed and contact location. Ground contact is ignored. Room-scoped events deliver the cues to clients. The browser synthesizes engine and impact sounds with the Web Audio API; the engine pitch follows vehicle speed and class. Audio unlocks on user interaction and can be muted, with background-tab output disabled.
 - Eliminated players automatically follow a surviving vehicle. Q / E switches targets, and the camera chooses another survivor when the current target disappears. The local player's camera takes priority at the start of a new round. The HUD labels the watched player and shows the watched vehicle's speed.
 
+## M6 — Deployment
+
+- One non-root Node process serves Socket.IO and the Vite build on the same origin. The server bundles shared TypeScript with esbuild. Rapier and Socket.IO remain external production dependencies. The HTTP handler loads only the entry HTML and allowed hashed JS, CSS and GLB assets, with a separate /healthz route.
+- Compose binds host loopback port 3001. Nginx terminates TLS for carsumo.de and www.carsumo.de and forwards the original request path, including polling and WebSocket upgrades. Certbot manages the installed TLS configuration.
+- The runtime filesystem is read-only, with bounded logs, a memory limit, health checks and a restart policy. Rooms reside in a single process and expire on restart. See [Deployment](DEPLOYMENT.md) for operations and the public two-player smoke test.
+
+## Arena edge contact fix
+
+- The large Rapier cylinder could lose contact during sustained turns on the flat deck. The server now uses a single flat box for stable vertical contacts. The playable surface remains a 25 m radius disk, with no seams or walls.
+- While the body's center is inside the disk and close to the deck, the car retains traction. At the edge Rapier projects the arena axis onto the rotated box chassis. The car stays supported while its footprint overlaps the disk. Once the entire chassis clears the rim, its collision mask drops only the deck, so gravity and car-to-car contacts continue until elimination at Y < -6 m.
+
+## Shift boost
+
+A single Shift press sends a reliable player:boost event for the current driver.
+The server consumes the request on the next physics step and applies extra
+forward force only while grounded. Each vehicle reports the ticks remaining
+until ready. Values above the cooldown indicate an active burst. Braking or
+reversing stops the burst. Respawning resets the timer.

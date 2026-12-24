@@ -13,7 +13,10 @@
   "scripts": {
     "dev": "concurrently --kill-others --names server,client \"npm run dev --workspace @car-sumo/server\" \"npm run dev --workspace @car-sumo/client\"",
     "typecheck": "npm run typecheck --workspaces",
-    "test": "npm run test --workspaces --if-present"
+    "test": "npm run test --workspaces --if-present",
+    "build": "npm run build --workspace @car-sumo/client && npm run build --workspace @car-sumo/server",
+    "start": "NODE_ENV=production node server/dist/index.js",
+    "smoke": "node client/scripts/smoke.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.19.0",

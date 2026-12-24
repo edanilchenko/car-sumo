@@ -5,13 +5,15 @@ import {
   SERVER_PORT, SIMULATION,
   type ClientToServerEvents, type RoomState, type ServerToClientEvents,
 } from "@car-sumo/shared";
+import { createGameHandler } from "./http.js";
 import { RoomManager, type GameRoom } from "./rooms.js";
 
 await RAPIER.init();
 
 const rooms = new RoomManager();
-const httpServer = createServer();
-const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer);
+const host = process.env.HOST || "127.0.0.1";
+const httpServer = createServer(createGameHandler(process.env.NODE_ENV === "production"));
+const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, { serveClient: false });
 type GameSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
 const publishedStates = new WeakMap<GameRoom, RoomState>();
 
@@ -103,6 +105,10 @@ io.on("connection", (socket) => {
     lobbyAction(socket, (room) => room.startMatch(socket.id, performance.now()));
   });
 
+  socket.on("player:boost", () => {
+    rooms.getRoom(socket.id)?.requestBoost(socket.id);
+  });
+
   socket.on("player:input", (message) => {
     rooms.getRoom(socket.id)?.acceptInput(socket.id, message, performance.now());
   });
@@ -146,8 +152,8 @@ const simulationTimer = setInterval(() => {
   }
 }, stepMs);
 
-httpServer.listen(SERVER_PORT, "127.0.0.1", () => {
-  console.log(`Game server listening at http://127.0.0.1:${SERVER_PORT}`);
+httpServer.listen(SERVER_PORT, host, () => {
+  console.log(`Game server listening at http://${host}:${SERVER_PORT}`);
 });
 
 let shuttingDown = false;

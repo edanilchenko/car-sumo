@@ -9,6 +9,7 @@ function player(id: string, x: number, alive = true): PlayerSnapshot {
     position: { x, y: 1, z: 0 },
     rotation: { x: 0, y: 0, z: 0, w: 1 },
     velocity: { x: 0, y: 0, z: 0 },
+    boostTicks: 0,
   };
 }
 

@@ -15,6 +15,13 @@ export const SIMULATION = {
   interpolationDelayMs: 100,
 } as const;
 
+export const BOOST = {
+  durationTicks: 0.6 * SIMULATION.tickRate,
+  cooldownTicks: 4 * SIMULATION.tickRate,
+  acceleration: 15,
+  extraSpeed: 9,
+} as const;
+
 export const ARENA = {
   radius: 25,
   height: 1.2,
@@ -122,6 +129,7 @@ export interface PlayerSnapshot {
   position: Vector3;
   rotation: Rotation;
   velocity: Vector3;
+  boostTicks: number;
   alive: boolean;
 }
 
@@ -172,6 +180,7 @@ export interface ClientToServerEvents {
   "player:selectCar": (carId: VehicleClass) => void;
   "player:ready": (ready: boolean) => void;
   "match:start": () => void;
+  "player:boost": () => void;
   "player:input": (input: InputState) => void;
 }
 

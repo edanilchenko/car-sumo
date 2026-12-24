@@ -88,6 +88,21 @@ h1 {
   gap: 4px;
 }
 
+#boost-status {
+  min-width: 4em;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: #71dcac;
+}
+
+#boost-status[data-state="active"] {
+  color: #f4be65;
+}
+
+#boost-status[data-state="charging"] {
+  color: #b8c6cf;
+}
+
 kbd {
   min-width: 22px;
   padding: 3px 5px;

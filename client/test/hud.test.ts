@@ -8,6 +8,7 @@ function player(id: string, alive = true): PlayerSnapshot {
     id, alive, carId: "compact", color: 0xff8800,
     position: { x: 0, y: 1, z: 0 },
     velocity: { x: 0, y: 0, z: 0 },
+    boostTicks: 0,
     rotation: { x: 0, y: 0, z: 0, w: 1 },
   };
 }

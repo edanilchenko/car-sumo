@@ -134,11 +134,31 @@ The game looks and feels like a playable prototype.
 
 ## M6 — Deployment (30 min)
 
-- [ ] Production build.
-- [ ] Dockerfile.
-- [ ] Docker Compose.
-- [ ] Multiplayer smoke test.
-- [ ] Deployment documentation.
+- [x] Production build.
+- [x] Dockerfile.
+- [x] Docker Compose.
+- [x] Multiplayer smoke test.
+- [x] Deployment documentation.
 
 Acceptance:
 The game is accessible through a public URL.
+
+**Status: Completed. Public acceptance verified.**
+
+- Built the Vite client and bundled the Node game server with shared TypeScript.
+- Launched one health-checked Docker Compose service behind the host's existing Nginx.
+- Verified valid HTTPS and HTTP redirects for both carsumo.de and www.carsumo.de.
+- Opened https://carsumo.de/ in the browser and confirmed practice state and live HUD updates.
+- Verified the client bundle, three GLBs, Socket.IO WebSocket and HTTP polling, lobby, countdown and both players moving in the same match over the public URL.
+- Workspace type checks, all 21 automated tests and both production builds pass.
+- See [Deployment](DEPLOYMENT.md) for startup, verification, updates and rollback.
+
+## Arena edge regression
+
+- [x] Prevent loss of support during hard turns inside the platform.
+- [x] Verify all three chassis stay supported during partial overhang and fall on straight and diagonal exits. Existing push-off, elimination and match tests still pass.
+
+## Shift boost
+
+- [x] Add a short forward boost on either Shift key in practice and multiplayer.
+- [x] Show boost availability and recharge time in the driving controls.

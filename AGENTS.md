@@ -36,6 +36,8 @@ multiplayer experience over realism.
 - Run type checks and relevant tests after changes.
 - Update ROADMAP.md after completing a milestone.
 - Document important architectural decisions.
+- Before every deployment, commit the changes and push them to origin/main.
+  Verify that the revision being deployed matches the remote main branch.
 
 ## Definition of Done
 

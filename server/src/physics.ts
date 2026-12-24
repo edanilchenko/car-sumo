@@ -1,6 +1,6 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import {
-  ARENA, NEUTRAL_INPUT, SIMULATION, VEHICLE_PHYSICS, VEHICLES,
+  ARENA, BOOST, NEUTRAL_INPUT, SIMULATION, VEHICLE_PHYSICS, VEHICLES,
   type InputState, type PlayerSnapshot, type Rotation, type Vector3, type VehicleClass, type VehicleImpact,
 } from "@car-sumo/shared";
 
@@ -15,7 +15,13 @@ interface Spawn {
   rotation: Rotation;
 }
 
-type ActiveVehicle = VehicleEntry & { color: number; body: RAPIER.RigidBody; collider: RAPIER.Collider };
+type ActiveVehicle = VehicleEntry & {
+  color: number;
+  body: RAPIER.RigidBody;
+  collider: RAPIER.Collider;
+  boostRequested: boolean;
+  boostTicks: number;
+};
 type Vehicle = ActiveVehicle | { snapshot: PlayerSnapshot };
 
 export function spawnPosition(index: number, count: number, carId: VehicleClass): Spawn {
@@ -30,9 +36,14 @@ export function spawnPosition(index: number, count: number, carId: VehicleClass)
   };
 }
 
+// Reserve the low collision bit for the deck. Falling chassis still collide with cars.
+const DECK = 1;
+const CAR = 2;
+const ON_PLATFORM = (CAR << 16) | CAR | DECK;
+const FALLING = (CAR << 16) | CAR;
+
 export class ArenaWorld {
   private readonly world: RAPIER.World;
-  private readonly arena: RAPIER.Collider;
   private readonly vehicles = new Map<string, Vehicle>();
   private readonly eventQueue = new RAPIER.EventQueue(true);
   private readonly colliderVehicles = new Map<number, ActiveVehicle>();
@@ -42,9 +53,13 @@ export class ArenaWorld {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = 1 / SIMULATION.tickRate;
 
-    this.arena = this.world.createCollider(
-      RAPIER.ColliderDesc.cylinder(ARENA.height / 2, ARENA.radius)
+    // One flat contact surface avoids unstable box contacts on a large Rapier cylinder.
+    // The radial support check below determines where the deck ends for each car.
+    const extent = ARENA.radius + Math.max(...Object.values(VEHICLES).map((car) => Math.hypot(car.width, car.length)));
+    this.world.createCollider(
+      RAPIER.ColliderDesc.cuboid(extent, ARENA.height / 2, extent)
         .setTranslation(0, -ARENA.height / 2, 0)
+        .setCollisionGroups((DECK << 16) | CAR)
         .setFriction(ARENA.surfaceFriction),
     );
   }
@@ -79,13 +94,14 @@ export class ArenaWorld {
     const collider = this.world.createCollider(
       RAPIER.ColliderDesc.cuboid(config.width / 2, config.height / 2, config.length / 2)
         .setMass(config.mass)
+        .setCollisionGroups(ON_PLATFORM)
         .setFriction(ARENA.surfaceFriction)
         .setRestitution(VEHICLE_PHYSICS.restitution)
         .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS),
       body,
     );
 
-    const vehicle = { ...entry, color: entry.color ?? config.color, body, collider };
+    const vehicle = { ...entry, color: entry.color ?? config.color, body, collider, boostRequested: false, boostTicks: 0 };
     this.vehicles.set(entry.id, vehicle);
     this.colliderVehicles.set(collider.handle, vehicle);
   }
@@ -106,6 +122,13 @@ export class ArenaWorld {
     this.world.free();
   }
 
+  requestBoost(id: string): void {
+    const vehicle = this.vehicles.get(id);
+    if (vehicle && "body" in vehicle && vehicle.boostTicks === 0) {
+      vehicle.boostRequested = true;
+    }
+  }
+
   step(inputs: ReadonlyMap<string, InputState>): string[] {
     this.impacts = [];
     const velocities = new Map<number, Vector3>();
@@ -119,15 +142,25 @@ export class ArenaWorld {
       body.resetForces(true);
       body.resetTorques(true);
 
-      const ray = new RAPIER.Ray(body.translation(), { x: 0, y: -1, z: 0 });
-      const contact = this.world.castRay(
-        ray, VEHICLES[carId].height / 2 + VEHICLE_PHYSICS.groundTolerance, true,
-        undefined, undefined, undefined, body,
-        (collider) => collider.handle === this.arena.handle,
-      );
+      const requested = vehicle.boostRequested;
+      vehicle.boostRequested = false;
+      if (vehicle.boostTicks > 0) {
+        vehicle.boostTicks--;
+      }
 
-      if (contact) {
-        this.applyControls(vehicle, inputs.get(id) ?? NEUTRAL_INPUT);
+      if (vehicle.collider.collisionGroups() === FALLING) {
+        continue;
+      }
+
+      const { x, y, z } = body.translation();
+      if (Math.hypot(x, z) > ARENA.radius) {
+        // A car can overhang the rim until the last part of its rotated footprint clears it.
+        const nearest = vehicle.collider.projectPoint({ x: 0, y, z: 0 }, true)?.point;
+        if (nearest && Math.hypot(nearest.x, nearest.z) > ARENA.radius) {
+          vehicle.collider.setCollisionGroups(FALLING);
+        }
+      } else if (y <= VEHICLES[carId].height / 2 + VEHICLE_PHYSICS.groundTolerance) {
+        this.applyControls(vehicle, inputs.get(id) ?? NEUTRAL_INPUT, requested);
       }
     }
 
@@ -190,11 +223,12 @@ export class ArenaWorld {
       position: { x, y, z },
       rotation: { x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w },
       velocity: { x: velocity.x, y: velocity.y, z: velocity.z },
+      boostTicks: vehicle.boostTicks,
       alive,
     };
   }
 
-  private applyControls(vehicle: ActiveVehicle, input: InputState): void {
+  private applyControls(vehicle: ActiveVehicle, input: InputState, requested: boolean): void {
     const { body, carId } = vehicle;
     const config = VEHICLES[carId];
 
@@ -207,11 +241,21 @@ export class ArenaWorld {
     const lateralSpeed = velocity.x * right.x + velocity.z * right.z;
 
     let driveForce = input.throttle * config.engineForce;
+    let maxSpeed: number = config.maxSpeed;
+    if (input.brake > 0 || input.handbrake || input.throttle < 0) {
+      vehicle.boostTicks = Math.min(vehicle.boostTicks, BOOST.cooldownTicks);
+    } else if (requested) {
+      vehicle.boostTicks = BOOST.durationTicks + BOOST.cooldownTicks;
+    }
+    if (vehicle.boostTicks > BOOST.cooldownTicks) {
+      driveForce += config.mass * BOOST.acceleration;
+      maxSpeed += BOOST.extraSpeed;
+    }
 
     if (input.brake > 0 && forwardSpeed > 0.3) {
       driveForce = -Math.min(input.brake * config.brakeForce, forwardSpeed * config.mass * SIMULATION.tickRate);
     } else if (driveForce > 0) {
-      driveForce = Math.min(driveForce, Math.max(0, config.maxSpeed - forwardSpeed) * config.mass * SIMULATION.tickRate);
+      driveForce = Math.min(driveForce, Math.max(0, maxSpeed - forwardSpeed) * config.mass * SIMULATION.tickRate);
     } else if (driveForce < 0) {
       driveForce = Math.max(driveForce, Math.min(0, -config.maxReverseSpeed - forwardSpeed) * config.mass * SIMULATION.tickRate);
     }
