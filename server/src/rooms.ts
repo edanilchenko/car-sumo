@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import {
-  MATCH, MAX_PLAYERS, NEUTRAL_INPUT, SIMULATION, VEHICLES,
-  type InputState, type MatchState, type RoomMode, type RoomPlayer,
+  ARENA_SURFACES, DEFAULT_SURFACE, MATCH, MAX_PLAYERS, NEUTRAL_INPUT, SIMULATION, VEHICLES,
+  type ArenaSurface, type InputState, type MatchState, type RoomMode, type RoomPlayer,
   type RoomState, type RoundResult, type VehicleClass, type VehicleImpact, type WorldSnapshot,
 } from "@car-sumo/shared";
 import { validateInput } from "./input.js";
@@ -12,6 +12,10 @@ const PLAYER_COLORS = [
   VEHICLES.compact.color, VEHICLES.niva.color, VEHICLES.heavy.color,
   0xdc6ab5, 0xe6c65a, 0x9b83dc, 0x5ccee0, 0xdfe6ec,
 ];
+
+function validSurface(value: unknown): value is ArenaSurface {
+  return typeof value === "string" && Object.hasOwn(ARENA_SURFACES, value);
+}
 
 function validNickname(value: unknown): value is string {
   return typeof value === "string" && value.trim().length <= MATCH.maxNicknameLength &&
@@ -43,7 +47,7 @@ export class GameRoom {
   private phaseDeadline = 0;
   private elapsedMs = 0;
 
-  constructor(readonly code: string, readonly mode: RoomMode) {
+  constructor(readonly code: string, readonly mode: RoomMode, private surface: ArenaSurface = DEFAULT_SURFACE) {
     this.matchState = mode === "practice" ? "PLAYING" : "LOBBY";
   }
 
@@ -84,14 +88,23 @@ export class GameRoom {
     this.members.set(id, member);
 
     if (this.mode === "practice") {
-      this.world.reset([
-        { id, carId, color: member.color },
-        { id: "practice-niva", carId: "niva" },
-        { id: "practice-heavy", carId: "heavy" },
-      ]);
+      this.resetPractice(member);
     }
 
     return true;
+  }
+
+  private resetPractice(member: Member): void {
+    member.alive = true;
+    member.input = NEUTRAL_INPUT;
+    member.lastInputAt = -Infinity;
+    this.elapsedMs = 0;
+    this.inputs.clear();
+    this.world.reset([
+      { id: member.id, carId: member.carId, color: member.color },
+      { id: "practice-niva", carId: "niva" },
+      { id: "practice-heavy", carId: "heavy" },
+    ], this.surface);
   }
 
   removePlayer(id: string, now: number): void {
@@ -121,6 +134,36 @@ export class GameRoom {
     if (member.carId !== value) {
       member.carId = value as VehicleClass;
       member.ready = false;
+    }
+    return undefined;
+  }
+
+  setSurface(id: string, value: unknown): string | undefined {
+    const member = this.members.get(id);
+    if (!member) {
+      return "Join a room first.";
+    }
+    if (!validSurface(value)) {
+      return "Invalid arena surface.";
+    }
+    if (this.mode === "practice") {
+      // Practice restarts on the new surface so the change is felt immediately.
+      this.surface = value;
+      this.resetPractice(member);
+      return undefined;
+    }
+    if (this.members.keys().next().value !== id) {
+      return "Only the host can change the arena surface.";
+    }
+    if (!this.canJoin) {
+      return "The arena surface can be changed in the lobby.";
+    }
+    if (this.surface !== value) {
+      this.surface = value;
+      // Everyone confirms readiness again for the new conditions.
+      for (const other of this.members.values()) {
+        other.ready = false;
+      }
     }
     return undefined;
   }
@@ -165,7 +208,7 @@ export class GameRoom {
       member.lastInputAt = -Infinity;
     }
 
-    this.world.reset(Array.from(this.members.values(), ({ id, carId, color }) => ({ id, carId, color })));
+    this.world.reset(Array.from(this.members.values(), ({ id, carId, color }) => ({ id, carId, color })), this.surface);
     return undefined;
   }
 
@@ -285,6 +328,7 @@ export class GameRoom {
       mode: this.mode,
       hostId: players[0]?.id ?? null,
       matchState: this.matchState,
+      surface: this.surface,
       round: this.round,
       countdown: this.countdown,
       result: this.result,
@@ -327,12 +371,16 @@ export class RoomManager {
     return this.memberships.get(id);
   }
 
-  create(id: string, mode: unknown, nickname: unknown = ""): RoomResult {
+  create(id: string, mode: unknown, nickname: unknown = "", requestedSurface?: unknown): RoomResult {
+    const surface = requestedSurface ?? DEFAULT_SURFACE;
     if (mode !== "practice" && mode !== "multiplayer") {
       return { ok: false, error: "Invalid room type." };
     }
     if (!validNickname(nickname)) {
       return { ok: false, error: "Enter a nickname of up to 20 characters." };
+    }
+    if (!validSurface(surface)) {
+      return { ok: false, error: "Invalid arena surface." };
     }
 
     let code: string;
@@ -340,7 +388,7 @@ export class RoomManager {
       code = randomBytes(3).toString("hex").toUpperCase();
     } while (this.rooms.has(code));
 
-    const room = new GameRoom(code, mode);
+    const room = new GameRoom(code, mode, surface);
     if (!room.addPlayer(id, nickname)) {
       room.dispose();
       return { ok: false, error: "Could not create room." };

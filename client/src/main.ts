@@ -1,7 +1,7 @@
 import { io, type Socket } from "socket.io-client";
 import {
-  BOOST, MATCH, MAX_PLAYERS, SIMULATION, VEHICLES,
-  type ClientToServerEvents, type RoomState, type ServerToClientEvents, type VehicleClass, type WorldSnapshot,
+  ARENA_SURFACES, BOOST, DEFAULT_SURFACE, MATCH, MAX_PLAYERS, SIMULATION, VEHICLES,
+  type ArenaSurface, type ClientToServerEvents, type RoomState, type ServerToClientEvents, type VehicleClass, type WorldSnapshot,
 } from "@car-sumo/shared";
 import { createArenaView } from "./scene";
 import { GameAudio } from "./audio";
@@ -37,6 +37,11 @@ const readyButton = requiredElement<HTMLButtonElement>("#ready-button");
 const startButton = requiredElement<HTMLButtonElement>("#start-button");
 const lobbyHint = requiredElement<HTMLElement>("#lobby-hint");
 const carButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-car-id]"));
+const surfaceOwner = requiredElement<HTMLElement>("#surface-owner");
+const surfaceOptions = requiredElement<HTMLElement>("#surface-options");
+const practiceSurfaceRow = requiredElement<HTMLElement>("#practice-surface-row");
+const practiceSurface = requiredElement<HTMLSelectElement>("#practice-surface");
+const surfaceIds = Object.keys(ARENA_SURFACES) as ArenaSurface[];
 const matchOverlay = requiredElement<HTMLElement>("#match-overlay");
 const overlayTitle = requiredElement<HTMLElement>("#overlay-title");
 const overlayDetail = requiredElement<HTMLElement>("#overlay-detail");
@@ -65,8 +70,25 @@ let rejoinCode: string | undefined;
 let pending = false;
 let latestSnapshot: WorldSnapshot | undefined;
 let followedId: string | undefined;
+// The last surface this player picked; new rooms start on it.
+let preferredSurface: ArenaSurface = DEFAULT_SURFACE;
 
 nicknameInput.maxLength = MATCH.maxNicknameLength;
+const surfaceButtons = surfaceIds.map((id) => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.dataset.surfaceId = id;
+  const name = document.createElement("strong");
+  name.textContent = ARENA_SURFACES[id].name;
+  const hint = document.createElement("span");
+  hint.textContent = ARENA_SURFACES[id].hint;
+  button.append(name, hint);
+  surfaceOptions.append(button);
+  return button;
+});
+for (const id of surfaceIds) {
+  practiceSurface.append(new Option(`${ARENA_SURFACES[id].name} · ${ARENA_SURFACES[id].hint}`, id));
+}
 for (const button of carButtons) {
   const config = VEHICLES[button.dataset.carId as VehicleClass];
   const stats = button.querySelector<HTMLElement>("[data-car-stats]");
@@ -136,6 +158,12 @@ function renderLobby(): void {
     button.disabled = !enabled || !me;
   }
 
+  for (const button of surfaceButtons) {
+    button.setAttribute("aria-pressed", String(state.surface === button.dataset.surfaceId));
+    button.disabled = !enabled || !isHost;
+  }
+  surfaceOwner.textContent = isHost ? "" : "· chosen by the host";
+
   readyButton.textContent = me?.ready ? "Unready" : "Ready";
   readyButton.disabled = !enabled || !me;
   startButton.hidden = !isHost;
@@ -191,6 +219,11 @@ function renderRoomPanel(): void {
   roomMembers.textContent = room?.mode === "multiplayer" ? `${room.players.length} / ${MAX_PLAYERS} players` :
     room?.mode === "practice" ? "1 driver · 2 targets" : "";
   practiceButton.textContent = room?.mode === "practice" ? "Reset practice" : "Practice";
+  practiceSurfaceRow.hidden = room?.mode !== "practice";
+  practiceSurface.disabled = !enabled;
+  if (room) {
+    practiceSurface.value = room.surface;
+  }
 
   legend.replaceChildren();
   legend.hidden = room?.mode === "multiplayer" && room.matchState === "LOBBY";
@@ -228,7 +261,8 @@ function renderHud(snapshot: WorldSnapshot): void {
 
   hud.hidden = snapshot.matchState === "LOBBY";
   hudName.textContent = watching ? `Watching ${name}` : name || "Eliminated";
-  hudCar.textContent = watching ? "Spectator" : config?.name ?? "";
+  const surface = room ? ARENA_SURFACES[room.surface].name : "";
+  hudCar.textContent = [watching ? "Spectator" : config?.name, surface].filter(Boolean).join(" · ");
   hudTimer.textContent = formatElapsed(snapshot.elapsedMs);
   hudAlive.textContent = `${alive} / ${snapshot.players.length}`;
   hudSpeed.textContent = target ? String(Math.round(speed * 3.6)) : "—";
@@ -364,9 +398,9 @@ function requestRoom(action: () => void): void {
 }
 
 practiceButton.addEventListener("click", () =>
-  requestRoom(() => socket.emit("room:create", "practice", nicknameInput.value.trim())));
+  requestRoom(() => socket.emit("room:create", "practice", nicknameInput.value.trim(), preferredSurface)));
 createButton.addEventListener("click", () =>
-  requestRoom(() => socket.emit("room:create", "multiplayer", nicknameInput.value.trim())));
+  requestRoom(() => socket.emit("room:create", "multiplayer", nicknameInput.value.trim(), preferredSurface)));
 leaveButton.addEventListener("click", () => requestRoom(() => socket.emit("room:leave")));
 joinForm.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -380,6 +414,20 @@ for (const button of carButtons) {
     requestRoom(() => socket.emit("player:selectCar", carId));
   });
 }
+function chooseSurface(surface: ArenaSurface): void {
+  preferredSurface = surface;
+  if (room?.surface !== surface) {
+    requestRoom(() => socket.emit("room:setSurface", surface));
+  }
+}
+for (const button of surfaceButtons) {
+  button.addEventListener("click", () => chooseSurface(button.dataset.surfaceId as ArenaSurface));
+}
+practiceSurface.addEventListener("change", () => {
+  chooseSurface(practiceSurface.value as ArenaSurface);
+  // Return focus so arrow keys drive the car instead of changing the selection.
+  view.focus();
+});
 readyButton.addEventListener("click", () => {
   const me = room?.players.find((player) => player.id === socket.id);
   if (me) {
@@ -397,7 +445,7 @@ socket.on("connect", () => {
       codeInput.value = rejoinCode;
       socket.emit("room:join", rejoinCode, nicknameInput.value.trim());
     } else {
-      socket.emit("room:create", "practice", nicknameInput.value.trim());
+      socket.emit("room:create", "practice", nicknameInput.value.trim(), preferredSurface);
     }
   });
 });
@@ -406,17 +454,20 @@ socket.on("room:state", (state) => {
   const changedRoom = room?.code !== state?.code;
   const changedRound = room?.round !== state?.round;
   const changedPhase = room?.matchState !== state?.matchState;
+  // Practice restarts in place when its surface changes.
+  const restartedPractice = state?.mode === "practice" && room?.code === state.code && room.surface !== state.surface;
   room = state;
   rejoinCode = state?.mode === "multiplayer" ? state.code : undefined;
   pending = false;
   roomError.textContent = "";
 
-  if (changedRoom || changedRound || (changedPhase && state?.matchState === "LOBBY")) {
+  view.setSurface(state?.surface ?? DEFAULT_SURFACE);
+  if (changedRoom || changedRound || restartedPractice || (changedPhase && state?.matchState === "LOBBY")) {
     view.clear();
     stopPresentation();
   }
 
-  if (changedRoom || changedRound || changedPhase) {
+  if (changedRoom || changedRound || changedPhase || restartedPractice) {
     keys.clear();
     isDriver = false;
     if (state?.matchState !== "PLAYING") {

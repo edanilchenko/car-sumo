@@ -30,6 +30,20 @@ export const ARENA = {
   surfaceFriction: 0.065,
 } as const;
 
+// Multipliers applied to every vehicle's handling while it drives on the deck.
+// grip: lateral tyre grip; traction: engine, brake and boost force;
+// steering: yaw rate; friction: deck contact friction; damping: rolling
+// resistance. Lower friction and damping make pushed cars glide farther.
+export const ARENA_SURFACES = {
+  rubber: { name: "Rubber", hint: "Extra grip", grip: 1.35, traction: 1.15, steering: 1.05, friction: 1.5, damping: 1.3 },
+  concrete: { name: "Concrete", hint: "Standard", grip: 1, traction: 1, steering: 1, friction: 1, damping: 1 },
+  wet: { name: "Wet", hint: "Slides in turns", grip: 0.45, traction: 0.75, steering: 0.9, friction: 0.6, damping: 0.75 },
+  ice: { name: "Ice", hint: "Very slippery", grip: 0.12, traction: 0.5, steering: 0.75, friction: 0.15, damping: 0.35 },
+} as const;
+
+export type ArenaSurface = keyof typeof ARENA_SURFACES;
+export const DEFAULT_SURFACE: ArenaSurface = "concrete";
+
 export const VEHICLE_PHYSICS = {
   linearDamping: 0.18,
   angularDamping: 0.6,
@@ -156,6 +170,7 @@ export interface RoomState {
   mode: RoomMode;
   hostId: string | null;
   matchState: MatchState;
+  surface: ArenaSurface;
   round: number;
   countdown: number | null;
   result: RoundResult | null;
@@ -174,10 +189,11 @@ export interface WorldSnapshot {
 
 export interface ClientToServerEvents {
   "bootstrap:ping": () => void;
-  "room:create": (mode: RoomMode, nickname?: string) => void;
+  "room:create": (mode: RoomMode, nickname?: string, surface?: ArenaSurface) => void;
   "room:join": (code: string, nickname?: string) => void;
   "room:leave": () => void;
   "player:selectCar": (carId: VehicleClass) => void;
+  "room:setSurface": (surface: ArenaSurface) => void;
   "player:ready": (ready: boolean) => void;
   "match:start": () => void;
   "player:boost": () => void;

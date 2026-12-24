@@ -435,6 +435,48 @@ kbd {
   color: #c3d0db;
 }
 
+.surface-options {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.surface-options button {
+  min-height: 62px;
+}
+
+.car-selection legend small {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 400;
+  color: #aabac7;
+}
+
+.surface-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  margin-bottom: 7px;
+  color: #aabac7;
+  font-size: 11px;
+}
+
+.surface-row select {
+  flex: 1;
+  max-width: 140px;
+  min-height: 29px;
+  padding: 4px 6px;
+  border: 1px solid #72899c;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 13px;
+  color: #f3f6f8;
+  background: #263e50;
+}
+
+.surface-row select:disabled {
+  opacity: 0.45;
+}
+
 .lobby-actions {
   display: flex;
   align-items: center;
@@ -656,6 +698,7 @@ kbd {
   }
 }
 @media (max-width: 520px) {
+  .surface-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lobby-panel { top: 365px; }
   .game-hud { width: 192px; }
 }

@@ -1,7 +1,7 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import {
-  ARENA, BOOST, NEUTRAL_INPUT, SIMULATION, VEHICLE_PHYSICS, VEHICLES,
-  type InputState, type PlayerSnapshot, type Rotation, type Vector3, type VehicleClass, type VehicleImpact,
+  ARENA, ARENA_SURFACES, BOOST, DEFAULT_SURFACE, NEUTRAL_INPUT, SIMULATION, VEHICLE_PHYSICS, VEHICLES,
+  type ArenaSurface, type InputState, type PlayerSnapshot, type Rotation, type Vector3, type VehicleClass, type VehicleImpact,
 } from "@car-sumo/shared";
 
 interface VehicleEntry {
@@ -48,6 +48,8 @@ export class ArenaWorld {
   private readonly eventQueue = new RAPIER.EventQueue(true);
   private readonly colliderVehicles = new Map<number, ActiveVehicle>();
   private impacts: VehicleImpact[] = [];
+  private surface: ArenaSurface = DEFAULT_SURFACE;
+  private readonly deck: RAPIER.Collider;
 
   constructor() {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
@@ -56,15 +58,18 @@ export class ArenaWorld {
     // One flat contact surface avoids unstable box contacts on a large Rapier cylinder.
     // The radial support check below determines where the deck ends for each car.
     const extent = ARENA.radius + Math.max(...Object.values(VEHICLES).map((car) => Math.hypot(car.width, car.length)));
-    this.world.createCollider(
+    // Multiply combining scales the car's friction by the surface factor stored on the deck.
+    this.deck = this.world.createCollider(
       RAPIER.ColliderDesc.cuboid(extent, ARENA.height / 2, extent)
         .setTranslation(0, -ARENA.height / 2, 0)
         .setCollisionGroups((DECK << 16) | CAR)
-        .setFriction(ARENA.surfaceFriction),
+        .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply),
     );
   }
 
-  reset(entries: readonly VehicleEntry[]): void {
+  reset(entries: readonly VehicleEntry[], surface: ArenaSurface = this.surface): void {
+    this.surface = surface;
+    this.deck.setFriction(ARENA_SURFACES[surface].friction);
     for (const id of this.vehicles.keys()) {
       this.remove(id);
     }
@@ -84,7 +89,7 @@ export class ArenaWorld {
       RAPIER.RigidBodyDesc.dynamic()
         .setTranslation(position.x, position.y, position.z)
         .setRotation(rotation)
-        .setLinearDamping(VEHICLE_PHYSICS.linearDamping)
+        .setLinearDamping(VEHICLE_PHYSICS.linearDamping * ARENA_SURFACES[this.surface].damping)
         .setAngularDamping(VEHICLE_PHYSICS.angularDamping)
         .enabledRotations(false, true, false)
         .setCanSleep(false)
@@ -231,6 +236,7 @@ export class ArenaWorld {
   private applyControls(vehicle: ActiveVehicle, input: InputState, requested: boolean): void {
     const { body, carId } = vehicle;
     const config = VEHICLES[carId];
+    const surface = ARENA_SURFACES[this.surface];
 
     // Forward is negative Z at yaw zero. The chassis only rotates around Y.
     const { y, w } = body.rotation();
@@ -240,7 +246,8 @@ export class ArenaWorld {
     const forwardSpeed = velocity.x * forward.x + velocity.z * forward.z;
     const lateralSpeed = velocity.x * right.x + velocity.z * right.z;
 
-    let driveForce = input.throttle * config.engineForce;
+    const brakeForce = config.brakeForce * surface.traction;
+    let driveForce = input.throttle * config.engineForce * surface.traction;
     let maxSpeed: number = config.maxSpeed;
     if (input.brake > 0 || input.handbrake || input.throttle < 0) {
       vehicle.boostTicks = Math.min(vehicle.boostTicks, BOOST.cooldownTicks);
@@ -248,12 +255,12 @@ export class ArenaWorld {
       vehicle.boostTicks = BOOST.durationTicks + BOOST.cooldownTicks;
     }
     if (vehicle.boostTicks > BOOST.cooldownTicks) {
-      driveForce += config.mass * BOOST.acceleration;
+      driveForce += config.mass * BOOST.acceleration * surface.traction;
       maxSpeed += BOOST.extraSpeed;
     }
 
     if (input.brake > 0 && forwardSpeed > 0.3) {
-      driveForce = -Math.min(input.brake * config.brakeForce, forwardSpeed * config.mass * SIMULATION.tickRate);
+      driveForce = -Math.min(input.brake * brakeForce, forwardSpeed * config.mass * SIMULATION.tickRate);
     } else if (driveForce > 0) {
       driveForce = Math.min(driveForce, Math.max(0, maxSpeed - forwardSpeed) * config.mass * SIMULATION.tickRate);
     } else if (driveForce < 0) {
@@ -261,10 +268,10 @@ export class ArenaWorld {
     }
 
     if (input.handbrake) {
-      driveForce = driveForce * 0.25 - forwardSpeed * config.mass * VEHICLE_PHYSICS.handbrakeDrag;
+      driveForce = driveForce * 0.25 - forwardSpeed * config.mass * VEHICLE_PHYSICS.handbrakeDrag * surface.traction;
     }
 
-    const grip = input.handbrake ? VEHICLE_PHYSICS.handbrakeGrip : config.grip;
+    const grip = (input.handbrake ? VEHICLE_PHYSICS.handbrakeGrip : config.grip) * surface.grip;
     const lateralForce = -lateralSpeed * config.mass * grip;
 
     body.addForce({
@@ -274,7 +281,7 @@ export class ArenaWorld {
     }, true);
 
     const steeringFactor = Math.min(Math.abs(forwardSpeed) / 3, 1);
-    const targetYawRate = -input.steering * Math.sign(forwardSpeed) * steeringFactor * config.maxSteeringRate;
+    const targetYawRate = -input.steering * Math.sign(forwardSpeed) * steeringFactor * config.maxSteeringRate * surface.steering;
     const steeringTorque = (targetYawRate - body.angvel().y) * config.steeringStrength;
     body.addTorque({ x: 0, y: steeringTorque, z: 0 }, true);
   }

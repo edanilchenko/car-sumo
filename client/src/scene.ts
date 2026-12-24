@@ -1,12 +1,13 @@
 import * as THREE from "three";
-import type { PlayerSnapshot, WorldSnapshot } from "@car-sumo/shared";
+import { DEFAULT_SURFACE, type ArenaSurface, type PlayerSnapshot, type WorldSnapshot } from "@car-sumo/shared";
 import { SnapshotBuffer } from "./interpolation";
 import { decorateArena } from "./arena-art";
 import { createVehicleVisual, preloadVehicleModels, type VehicleVisual } from "./vehicle-models";
 
 export function createArenaView(container: HTMLElement) {
   const scene = new THREE.Scene();
-  decorateArena(scene);
+  const arena = decorateArena(scene);
+  arena.setSurface(DEFAULT_SURFACE);
   preloadVehicleModels();
 
   const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 220);
@@ -120,6 +121,9 @@ export function createArenaView(container: HTMLElement) {
       camera.position.copy(overview);
       lookTarget.copy(overviewLook);
       camera.lookAt(lookTarget);
+    },
+    setSurface(surface: ArenaSurface) {
+      arena.setSurface(surface);
     },
     focus() {
       renderer.domElement.focus({ preventScroll: true });

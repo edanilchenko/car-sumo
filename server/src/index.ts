@@ -76,8 +76,8 @@ io.on("connection", (socket) => {
     socket.emit("bootstrap:pong");
   });
 
-  socket.on("room:create", (mode, nickname) => {
-    enterRoom(socket, rooms.create(socket.id, mode, nickname));
+  socket.on("room:create", (mode, nickname, surface) => {
+    enterRoom(socket, rooms.create(socket.id, mode, nickname, surface));
   });
 
   socket.on("room:join", (code, nickname) => {
@@ -95,6 +95,10 @@ io.on("connection", (socket) => {
 
   socket.on("player:selectCar", (carId) => {
     lobbyAction(socket, (room) => room.selectCar(socket.id, carId));
+  });
+
+  socket.on("room:setSurface", (surface) => {
+    lobbyAction(socket, (room) => room.setSurface(socket.id, surface));
   });
 
   socket.on("player:ready", (ready) => {

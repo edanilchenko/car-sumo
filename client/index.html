@@ -23,6 +23,10 @@
         <button type="button" id="create-button">Create room</button>
         <button type="button" id="practice-button">Practice</button>
       </div>
+      <label id="practice-surface-row" class="surface-row" hidden>
+        <span>Arena surface</span>
+        <select id="practice-surface"></select>
+      </label>
       <form id="join-form" class="join-form">
         <input id="room-code" aria-label="Room code" placeholder="Room code" maxlength="6" autocomplete="off" spellcheck="false" required />
         <button type="submit" id="join-button">Join</button>
@@ -58,6 +62,10 @@
             <span>High impact mass</span>
           </button>
         </div>
+      </fieldset>
+      <fieldset class="car-selection">
+        <legend>Arena surface <small id="surface-owner"></small></legend>
+        <div id="surface-options" class="car-options surface-options"></div>
       </fieldset>
       <div class="lobby-actions">
         <button type="button" id="ready-button">Ready</button>

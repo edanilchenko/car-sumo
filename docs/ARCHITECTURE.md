@@ -47,6 +47,7 @@ Clients send inputs, never vehicle transforms.
 - room:join
 - room:leave
 - player:selectCar
+- room:setSurface
 - player:ready
 - match:start
 - player:input
@@ -259,3 +260,27 @@ The server consumes the request on the next physics step and applies extra
 forward force only while grounded. Each vehicle reports the ticks remaining
 until ready. Values above the cooldown indicate an active burst. Braking or
 reversing stops the burst. Respawning resets the timer.
+
+## Arena surfaces
+
+The arena keeps the same shape. Its surface changes how slippery it is.
+Shared `ARENA_SURFACES` defines Rubber, Concrete (the default), Wet and Ice.
+Each surface sets multipliers for lateral grip, traction (engine, brake,
+handbrake drag and boost), steering rate, deck contact friction and linear
+damping. Concrete uses 1 for every multiplier, so it handles exactly as
+before. Vehicle tuning stays per class. The surface scales it.
+
+- The room owns the surface and publishes it in `RoomState`. `room:create`
+  accepts an optional initial surface. The client sends the player's last
+  choice, so a reset practice stays on the same deck.
+- In multiplayer only the host can send `room:setSurface`, and only in
+  LOBBY. A change clears everyone's readiness. The surface carries over
+  into later rounds.
+- In practice any choice immediately respawns the driver and both targets
+  on the new deck.
+- The deck collider combines friction with Multiply. Its own coefficient
+  is the surface's friction factor, so cars keep their configured friction
+  between each other. Linear damping is set when a car spawns. Every round
+  and practice reset spawns cars again.
+- The client changes only the deck's procedural texture, roughness and
+  metalness. Collider sizes stay the same.

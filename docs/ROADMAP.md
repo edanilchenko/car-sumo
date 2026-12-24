@@ -162,3 +162,10 @@ The game is accessible through a public URL.
 
 - [x] Add a short forward boost on either Shift key in practice and multiplayer.
 - [x] Show boost availability and recharge time in the driving controls.
+
+## Arena surfaces
+
+- [x] Add four arena surfaces with different grip: Rubber, Concrete, Wet and Ice.
+- [x] The host chooses the surface in the lobby. Practice switches surface and restarts on the spot.
+- [x] Each surface has its own deck texture and finish. The HUD shows the current surface.
+- [x] Tests check that each slipperier surface has weaker acceleration and braking and more sliding. They also cover host-only, lobby-only, invalid values and practice restarts. Concrete handling is unchanged, and the existing tests still pass.
