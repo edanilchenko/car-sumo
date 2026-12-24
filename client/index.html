@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Car Sumo Arena</title>
+  </head>
+  <body>
+    <main id="viewport" aria-label="Car Sumo Arena"></main>
+    <header class="game-header">
+      <h1>Car Sumo Arena</h1>
+      <p id="connection-status" role="status" data-connected="false">Connecting to the game server…</p>
+      <div class="vehicle-legend" id="vehicle-legend" aria-label="Vehicle colors"></div>
+    </header>
+    <section id="room-panel" class="room-panel" aria-label="Room controls">
+      <div class="room-heading">
+        <strong id="room-label">No room</strong>
+        <span id="room-members"></span>
+      </div>
+      <label class="nickname-label" for="nickname">Nickname</label>
+      <input id="nickname" placeholder="Guest" maxlength="20" autocomplete="off" />
+      <div class="room-actions">
+        <button type="button" id="create-button">Create room</button>
+        <button type="button" id="practice-button">Practice</button>
+      </div>
+      <form id="join-form" class="join-form">
+        <input id="room-code" aria-label="Room code" placeholder="Room code" maxlength="6" autocomplete="off" spellcheck="false" required />
+        <button type="submit" id="join-button">Join</button>
+      </form>
+      <div class="room-footer">
+        <p id="room-error" role="alert"></p>
+        <button type="button" id="sound-button" aria-pressed="false">Enable sound</button>
+        <button type="button" id="leave-button">Leave room</button>
+      </div>
+    </section>
+    <section id="lobby-panel" class="lobby-panel" aria-label="Match lobby" hidden>
+      <div class="lobby-heading">
+        <h2 id="lobby-title">Match lobby</h2>
+        <p id="lobby-info" role="status"></p>
+      </div>
+      <ul id="player-list" class="player-list" aria-label="Players in room"></ul>
+      <fieldset class="car-selection">
+        <legend>Choose your car</legend>
+        <div class="car-options">
+          <button type="button" data-car-id="compact" aria-pressed="false">
+            <strong>Compact</strong>
+            <span data-car-stats></span>
+            <span>Agile steering</span>
+          </button>
+          <button type="button" data-car-id="niva" aria-pressed="false">
+            <strong>Niva</strong>
+            <span data-car-stats></span>
+            <span>Balanced handling</span>
+          </button>
+          <button type="button" data-car-id="heavy" aria-pressed="false">
+            <strong>Heavy SUV</strong>
+            <span data-car-stats></span>
+            <span>High impact mass</span>
+          </button>
+        </div>
+      </fieldset>
+      <div class="lobby-actions">
+        <button type="button" id="ready-button">Ready</button>
+        <button type="button" id="start-button">Start match</button>
+        <p id="lobby-hint"></p>
+      </div>
+    </section>
+    <section id="match-overlay" class="match-overlay" role="status" aria-live="polite" hidden>
+      <strong id="overlay-title"></strong>
+      <span id="overlay-detail"></span>
+    </section>
+    <section id="game-hud" class="game-hud" aria-label="Game dashboard" hidden>
+      <div class="hud-identity">
+        <div><strong id="hud-name">Player</strong><span id="hud-car">Compact</span></div>
+        <div class="hud-speed"><strong id="hud-speed">0</strong><small>KM/H</small></div>
+      </div>
+      <div class="speed-track" aria-hidden="true"><div id="speed-fill"></div></div>
+      <div class="hud-stats">
+        <div><span>ROUND TIME</span><strong id="hud-timer">00:00</strong></div>
+        <div><span>REMAINING</span><strong id="hud-alive">0 / 0</strong></div>
+      </div>
+    </section>
+    <aside class="controls" aria-label="Keyboard controls">
+      <div id="drive-controls">
+      <span><kbd>W</kbd><kbd>S</kbd> Drive / brake</span>
+      <span><kbd>A</kbd><kbd>D</kbd> Steer</span>
+      <span><kbd>Space</kbd> Handbrake</span>
+      </div>
+      <div id="spectator-controls" hidden><span><kbd>Q</kbd><kbd>E</kbd> Change spectator camera</span></div>
+    </aside>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

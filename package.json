@@ -1,0 +1,23 @@
+{
+  "name": "car-sumo",
+  "version": "0.0.0",
+  "private": true,
+  "workspaces": [
+    "client",
+    "server",
+    "shared"
+  ],
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "dev": "concurrently --kill-others --names server,client \"npm run dev --workspace @car-sumo/server\" \"npm run dev --workspace @car-sumo/client\"",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm run test --workspaces --if-present"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.0",
+    "concurrently": "^9.2.1",
+    "typescript": "^5.9.3"
+  }
+}

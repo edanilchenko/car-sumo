@@ -1,0 +1,403 @@
+import { randomBytes } from "node:crypto";
+import {
+  MATCH, MAX_PLAYERS, NEUTRAL_INPUT, SIMULATION, VEHICLES,
+  type InputState, type MatchState, type RoomMode, type RoomPlayer,
+  type RoomState, type RoundResult, type VehicleClass, type VehicleImpact, type WorldSnapshot,
+} from "@car-sumo/shared";
+import { validateInput } from "./input.js";
+import { ArenaWorld } from "./physics.js";
+
+const CAR_ORDER: VehicleClass[] = ["compact", "niva", "heavy"];
+const PLAYER_COLORS = [
+  VEHICLES.compact.color, VEHICLES.niva.color, VEHICLES.heavy.color,
+  0xdc6ab5, 0xe6c65a, 0x9b83dc, 0x5ccee0, 0xdfe6ec,
+];
+
+function validNickname(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length <= MATCH.maxNicknameLength &&
+    !/[\u0000-\u001f\u007f]/.test(value);
+}
+
+interface Member extends RoomPlayer {
+  slot: number;
+  input: InputState;
+  lastSequence: number;
+  lastInputAt: number;
+}
+
+interface StepResult {
+  eliminated: string[];
+  impacts: VehicleImpact[];
+  stateChanged: boolean;
+}
+
+export class GameRoom {
+  private readonly world = new ArenaWorld();
+  private readonly members = new Map<string, Member>();
+  private readonly inputs = new Map<string, InputState>();
+
+  private matchState: MatchState;
+  private round = 0;
+  private countdown: number | null = null;
+  private result: RoundResult | null = null;
+  private phaseDeadline = 0;
+  private elapsedMs = 0;
+
+  constructor(readonly code: string, readonly mode: RoomMode) {
+    this.matchState = mode === "practice" ? "PLAYING" : "LOBBY";
+  }
+
+  get playerCount(): number {
+    return this.members.size;
+  }
+
+  get canJoin(): boolean {
+    return this.mode === "multiplayer" && this.matchState === "LOBBY";
+  }
+
+  addPlayer(id: string, nickname = ""): boolean {
+    if (this.members.has(id) ||
+      this.playerCount >= (this.mode === "practice" ? 1 : MAX_PLAYERS) ||
+      (this.mode === "multiplayer" && !this.canJoin)) {
+      return false;
+    }
+
+    const reserved = new Set(Array.from(this.members.values(), (member) => member.slot));
+    const slot = PLAYER_COLORS.findIndex((_, index) => !reserved.has(index));
+    if (slot < 0) {
+      return false;
+    }
+
+    const carId = CAR_ORDER[slot % CAR_ORDER.length];
+    const member: Member = {
+      id,
+      name: nickname.trim() || `Player ${slot + 1}`,
+      carId,
+      color: PLAYER_COLORS[slot],
+      alive: this.mode === "practice",
+      ready: false,
+      slot,
+      input: NEUTRAL_INPUT,
+      lastSequence: -1,
+      lastInputAt: -Infinity,
+    };
+    this.members.set(id, member);
+
+    if (this.mode === "practice") {
+      this.world.reset([
+        { id, carId, color: member.color },
+        { id: "practice-niva", carId: "niva" },
+        { id: "practice-heavy", carId: "heavy" },
+      ]);
+    }
+
+    return true;
+  }
+
+  removePlayer(id: string, now: number): void {
+    if (!this.members.delete(id)) {
+      return;
+    }
+    this.inputs.delete(id);
+    this.world.remove(id);
+
+    if (this.mode === "multiplayer") {
+      if (this.matchState === "COUNTDOWN") {
+        this.returnToLobby();
+      } else if (this.matchState === "PLAYING" && this.playerCount > 0) {
+        this.finishIfNeeded(now);
+      }
+    }
+  }
+
+  selectCar(id: string, value: unknown): string | undefined {
+    const member = this.members.get(id);
+    if (!member || !this.canJoin) {
+      return "Cars can be selected in the lobby.";
+    }
+    if (typeof value !== "string" || !Object.hasOwn(VEHICLES, value)) {
+      return "Invalid vehicle class.";
+    }
+    if (member.carId !== value) {
+      member.carId = value as VehicleClass;
+      member.ready = false;
+    }
+    return undefined;
+  }
+
+  setReady(id: string, ready: unknown): string | undefined {
+    const member = this.members.get(id);
+    if (!member || !this.canJoin) {
+      return "Readiness can be changed in the lobby.";
+    }
+    if (typeof ready !== "boolean") {
+      return "Invalid ready state.";
+    }
+    member.ready = ready;
+    return undefined;
+  }
+
+  startMatch(id: string, now: number): string | undefined {
+    if (this.members.keys().next().value !== id) {
+      return "Only the host can start a match.";
+    }
+    if (!this.canJoin) {
+      return "The match is already underway.";
+    }
+    if (this.playerCount < MATCH.minPlayers) {
+      return "At least two players are required.";
+    }
+    if (Array.from(this.members.values()).some((member) => !member.ready)) {
+      return "All players must be ready.";
+    }
+
+    this.round++;
+    this.elapsedMs = 0;
+    this.matchState = "COUNTDOWN";
+    this.countdown = MATCH.countdownSeconds;
+    this.result = null;
+    this.phaseDeadline = now + MATCH.countdownSeconds * 1000;
+    this.inputs.clear();
+
+    for (const member of this.members.values()) {
+      member.alive = true;
+      member.input = NEUTRAL_INPUT;
+      member.lastInputAt = -Infinity;
+    }
+
+    this.world.reset(Array.from(this.members.values(), ({ id, carId, color }) => ({ id, carId, color })));
+    return undefined;
+  }
+
+  acceptInput(id: string, message: unknown, now: number): boolean {
+    const member = this.members.get(id);
+    if (this.matchState !== "PLAYING" || !member?.alive) {
+      return false;
+    }
+
+    const input = validateInput(message);
+    if (!input || input.sequence <= member.lastSequence) {
+      return false;
+    }
+
+    member.input = input;
+    member.lastSequence = input.sequence;
+    member.lastInputAt = now;
+    return true;
+  }
+
+  step(now: number): StepResult {
+    if (this.matchState === "COUNTDOWN") {
+      if (now >= this.phaseDeadline) {
+        this.matchState = "PLAYING";
+        this.countdown = null;
+        return { eliminated: [], impacts: [], stateChanged: true };
+      }
+
+      const countdown = Math.ceil((this.phaseDeadline - now) / 1000);
+      const changed = countdown !== this.countdown;
+      this.countdown = countdown;
+      return { eliminated: [], impacts: [], stateChanged: changed };
+    }
+
+    if (this.matchState === "FINISHED") {
+      if (now >= this.phaseDeadline) {
+        this.returnToLobby();
+        return { eliminated: [], impacts: [], stateChanged: true };
+      }
+      return { eliminated: [], impacts: [], stateChanged: false };
+    }
+
+    if (this.matchState === "LOBBY") {
+      return { eliminated: [], impacts: [], stateChanged: false };
+    }
+
+    for (const member of this.members.values()) {
+      if (member.alive) {
+        this.inputs.set(
+          member.id,
+          now - member.lastInputAt <= SIMULATION.inputTimeoutMs ? member.input : NEUTRAL_INPUT,
+        );
+      }
+    }
+
+    this.elapsedMs += 1000 / SIMULATION.tickRate;
+    const eliminated = this.world.step(this.inputs);
+    const impacts = this.world.drainImpacts();
+    for (const id of eliminated) {
+      const member = this.members.get(id);
+      if (member) {
+        member.alive = false;
+      }
+      this.inputs.delete(id);
+    }
+
+    if (this.mode === "multiplayer" && eliminated.length > 0) {
+      this.finishIfNeeded(now);
+    }
+    return { eliminated, impacts, stateChanged: eliminated.length > 0 };
+  }
+
+  private finishIfNeeded(now: number): void {
+    const alive = Array.from(this.members.values()).filter((member) => member.alive);
+    if (alive.length > 1) {
+      return;
+    }
+
+    this.matchState = "FINISHED";
+    this.result = {
+      round: this.round,
+      winnerId: alive[0]?.id ?? null,
+      winnerName: alive[0]?.name ?? null,
+    };
+    this.phaseDeadline = now + MATCH.resultDurationMs;
+    this.inputs.clear();
+  }
+
+  private returnToLobby(): void {
+    this.matchState = "LOBBY";
+    this.elapsedMs = 0;
+    this.countdown = null;
+    this.result = null;
+    this.inputs.clear();
+    this.world.reset([]);
+
+    for (const member of this.members.values()) {
+      member.ready = false;
+      member.alive = false;
+      member.input = NEUTRAL_INPUT;
+      member.lastInputAt = -Infinity;
+    }
+  }
+
+  state(): RoomState {
+    const players = Array.from(this.members.values(), ({ id, name, carId, color, alive, ready }) => ({
+      id, name, carId, color, alive, ready,
+    }));
+    return {
+      code: this.code,
+      mode: this.mode,
+      hostId: players[0]?.id ?? null,
+      matchState: this.matchState,
+      round: this.round,
+      countdown: this.countdown,
+      result: this.result,
+      players,
+    };
+  }
+
+  snapshot(serverTick: number, timestamp: number): WorldSnapshot {
+    return {
+      roomCode: this.code,
+      serverTick,
+      timestamp,
+      elapsedMs: Math.floor(this.elapsedMs),
+      round: this.round,
+      matchState: this.matchState,
+      players: this.world.snapshots(),
+    };
+  }
+
+  dispose(): void {
+    this.members.clear();
+    this.inputs.clear();
+    this.world.dispose();
+  }
+}
+
+type RoomResult =
+  | { ok: true; room: GameRoom; previous?: GameRoom }
+  | { ok: false; error: string };
+
+export class RoomManager {
+  private readonly rooms = new Map<string, GameRoom>();
+  private readonly memberships = new Map<string, GameRoom>();
+
+  get activeRooms(): Iterable<GameRoom> {
+    return this.rooms.values();
+  }
+
+  getRoom(id: string): GameRoom | undefined {
+    return this.memberships.get(id);
+  }
+
+  create(id: string, mode: unknown, nickname: unknown = ""): RoomResult {
+    if (mode !== "practice" && mode !== "multiplayer") {
+      return { ok: false, error: "Invalid room type." };
+    }
+    if (!validNickname(nickname)) {
+      return { ok: false, error: "Enter a nickname of up to 20 characters." };
+    }
+
+    let code: string;
+    do {
+      code = randomBytes(3).toString("hex").toUpperCase();
+    } while (this.rooms.has(code));
+
+    const room = new GameRoom(code, mode);
+    if (!room.addPlayer(id, nickname)) {
+      room.dispose();
+      return { ok: false, error: "Could not create room." };
+    }
+
+    const previous = this.leave(id);
+    this.rooms.set(code, room);
+    this.memberships.set(id, room);
+    return { ok: true, room, previous };
+  }
+
+  join(id: string, rawCode: unknown, nickname: unknown = ""): RoomResult {
+    if (typeof rawCode !== "string" || !/^[A-F0-9]{6}$/i.test(rawCode.trim())) {
+      return { ok: false, error: "Enter a valid six-character room code." };
+    }
+    if (!validNickname(nickname)) {
+      return { ok: false, error: "Enter a nickname of up to 20 characters." };
+    }
+
+    const room = this.rooms.get(rawCode.trim().toUpperCase());
+    if (!room || room.mode !== "multiplayer") {
+      return { ok: false, error: "Room not found." };
+    }
+
+    if (this.memberships.get(id) === room) {
+      return { ok: true, room };
+    }
+
+    if (!room.canJoin) {
+      return { ok: false, error: "The match is underway. Join when the lobby reopens." };
+    }
+    if (room.playerCount >= MAX_PLAYERS) {
+      return { ok: false, error: "Room is full." };
+    }
+    if (!room.addPlayer(id, nickname)) {
+      return { ok: false, error: "Could not join room." };
+    }
+
+    const previous = this.leave(id);
+    this.memberships.set(id, room);
+    return { ok: true, room, previous };
+  }
+
+  leave(id: string, now = performance.now()): GameRoom | undefined {
+    const room = this.memberships.get(id);
+    if (!room) {
+      return undefined;
+    }
+
+    this.memberships.delete(id);
+    room.removePlayer(id, now);
+    if (room.playerCount === 0) {
+      this.rooms.delete(room.code);
+      room.dispose();
+    }
+    return room;
+  }
+
+  dispose(): void {
+    for (const room of this.rooms.values()) {
+      room.dispose();
+    }
+    this.rooms.clear();
+    this.memberships.clear();
+  }
+}
