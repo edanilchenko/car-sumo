@@ -318,3 +318,17 @@ before. Vehicle tuning stays per class. The surface scales it.
 - `room:create` accepts an optional initial car for the creator. The client
   sends the last car the player picked, whether in practice or a lobby, so
   Reset practice and new rooms keep that choice.
+
+## Solo vs bots
+
+- A private `solo` room belongs to one socket. Its three server drivers are
+  part of the roster, snapshots and results. Only the human owns a socket,
+  so leaving releases the entire world. Joining by code is disabled.
+- Solo reuses the multiplayer lobby, countdown and result timer. Only the
+  host can start. There is no readiness step. The last driver wins, and
+  the round also ends if the human falls while multiple bots survive.
+  In that case the result has no single winner and the HUD shows the number
+  of surviving bots. Practice retains its two stationary targets.
+- At the input rate, bots aim ahead of the closest opponent, check the edge
+  and reverse out of jams. They send ordinary controls and boost requests
+  through the same Rapier simulation as the player. No client runs bot AI.

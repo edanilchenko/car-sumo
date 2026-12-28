@@ -114,3 +114,10 @@ Use arcade-style vehicle physics.
 - Mobile controls.
 - Power-ups.
 - Multiple maps.
+
+## Solo vs bots
+
+Select **Play vs bots**, choose a car and a surface, then press **Start match**.
+One driver faces three bots in a private free-for-all. Push all three off to
+win. Falling ends your run immediately. If everyone falls on the same tick,
+the round is a draw. **Play again** keeps the car and surface.

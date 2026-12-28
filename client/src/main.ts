@@ -23,6 +23,7 @@ const roomLabel = requiredElement<HTMLElement>("#room-label");
 const roomMembers = requiredElement<HTMLElement>("#room-members");
 const roomError = requiredElement<HTMLElement>("#room-error");
 const nicknameInput = requiredElement<HTMLInputElement>("#nickname");
+const soloButton = requiredElement<HTMLButtonElement>("#solo-button");
 const practiceButton = requiredElement<HTMLButtonElement>("#practice-button");
 const createButton = requiredElement<HTMLButtonElement>("#create-button");
 const leaveButton = requiredElement<HTMLButtonElement>("#leave-button");
@@ -120,18 +121,19 @@ function colorHex(color: number): string {
 
 function renderLobby(): void {
   const state = room;
-  lobbyPanel.hidden = state?.mode !== "multiplayer" || state.matchState !== "LOBBY";
+  lobbyPanel.hidden = state?.matchState !== "LOBBY";
   if (!state || lobbyPanel.hidden) {
     return;
   }
 
   const me = state.players.find((player) => player.id === socket.id);
+  const solo = state.mode === "solo";
   const isHost = state.hostId === socket.id;
   const enabled = socket.connected && !pending;
   const countReady = state.players.filter((player) => player.ready).length;
 
-  lobbyTitle.textContent = state.round > 0 ? `Round ${state.round + 1} lobby` : "Match lobby";
-  lobbyInfo.textContent = `${state.players.length} / ${MAX_PLAYERS} players · ${countReady} ready`;
+  lobbyTitle.textContent = solo ? "Solo vs bots" : state.round > 0 ? `Round ${state.round + 1} lobby` : "Match lobby";
+  lobbyInfo.textContent = solo ? `Round ${state.round + 1}` : `${state.players.length} / ${MAX_PLAYERS} players · ${countReady} ready`;
   playerList.replaceChildren();
 
   for (const player of state.players) {
@@ -144,7 +146,7 @@ function renderLobby(): void {
     if (player.id === socket.id) {
       name.append(" (you)");
     }
-    if (player.id === state.hostId) {
+    if (!solo && player.id === state.hostId) {
       const host = document.createElement("small");
       host.textContent = "Host";
       name.append(host);
@@ -157,7 +159,8 @@ function renderLobby(): void {
     const ready = document.createElement("span");
     ready.className = "ready-label";
     ready.dataset.ready = String(player.ready);
-    ready.textContent = player.ready ? "Ready" : "Not ready";
+    ready.hidden = solo && player.id === socket.id;
+    ready.textContent = solo ? "Bot" : player.ready ? "Ready" : "Not ready";
     row.append(name, car, ready);
     playerList.append(row);
   }
@@ -174,10 +177,13 @@ function renderLobby(): void {
   }
   surfaceOwner.textContent = isHost ? "" : "· chosen by the host";
 
+  readyButton.hidden = solo;
+  startButton.textContent = solo && state.round > 0 ? "Play again" : "Start match";
   readyButton.textContent = me?.ready ? "Unready" : "Ready";
   readyButton.disabled = !enabled || !me;
   startButton.hidden = !isHost;
-  startButton.disabled = !enabled || state.players.length < MATCH.minPlayers || countReady !== state.players.length;
+  startButton.disabled = !enabled || state.players.length < MATCH.minPlayers || (!solo && countReady !== state.players.length);
+  lobbyHint.hidden = solo;
   lobbyHint.textContent = state.players.length < MATCH.minPlayers ? "Invite at least one more player." :
     countReady !== state.players.length ? "Every player must be ready." :
       isHost ? "Everyone is ready. Start the match." : "Waiting for the host to start.";
@@ -188,7 +194,7 @@ function renderMatchOverlay(): void {
   controls.hidden = state?.matchState !== "PLAYING";
   hud.hidden = !state || state.matchState === "LOBBY" || !latestSnapshot;
   matchOverlay.hidden = true;
-  if (!state || state.mode !== "multiplayer") {
+  if (!state || state.mode === "practice") {
     return;
   }
 
@@ -204,6 +210,11 @@ function renderMatchOverlay(): void {
     title = state.result.winnerId === socket.id ? "You win!" :
       state.result.winnerName ? `${state.result.winnerName} wins!` : "Draw!";
     detail = "Returning to the lobby for another round…";
+    const remaining = state.players.filter((player) => player.alive).length;
+    if (state.mode === "solo" && !myPlayer(state)?.alive && remaining > 0) {
+      title = "Knocked out!";
+      detail = `${remaining} ${remaining === 1 ? "bot" : "bots"} left · Round ${state.round}`;
+    }
     kind = "result";
   }
 
@@ -217,6 +228,10 @@ function renderMatchOverlay(): void {
 
 function renderRoomPanel(): void {
   const enabled = socket.connected && !pending;
+  const solo = room?.mode === "solo";
+  soloButton.disabled = !enabled;
+  soloButton.hidden = room?.mode === "solo" && room.matchState === "LOBBY";
+  soloButton.textContent = solo ? "Restart solo" : "Play vs bots";
   practiceButton.disabled = !enabled;
   createButton.disabled = !enabled;
   joinButton.disabled = !enabled;
@@ -224,9 +239,10 @@ function renderRoomPanel(): void {
   nicknameInput.disabled = !enabled;
   leaveButton.disabled = !enabled || !room;
 
-  roomLabel.textContent = room?.mode === "multiplayer" ? `Room ${room.code}` :
+  roomLabel.textContent = solo ? "Solo" : room?.mode === "multiplayer" ? `Room ${room.code}` :
     room?.mode === "practice" ? "Practice" : "No room";
-  roomMembers.textContent = room?.mode === "multiplayer" ? `${room.players.length} / ${MAX_PLAYERS} players` :
+  roomMembers.textContent = room?.mode === "solo" ? `1 driver · ${room.players.length - 1} bots` :
+    room?.mode === "multiplayer" ? `${room.players.length} / ${MAX_PLAYERS} players` :
     room?.mode === "practice" ? "1 driver · 2 targets" : "";
   practiceButton.textContent = room?.mode === "practice" ? "Reset practice" : "Practice";
   practiceOptions.hidden = room?.mode !== "practice";
@@ -241,7 +257,7 @@ function renderRoomPanel(): void {
   }
 
   legend.replaceChildren();
-  legend.hidden = room?.mode === "multiplayer" && room.matchState === "LOBBY";
+  legend.hidden = room?.matchState === "LOBBY";
   // Practice targets are the two classes the driver did not choose.
   const entries = room?.mode === "practice" && me ? [
     { name: `${VEHICLES[me.carId].name} (you)`, color: me.color },
@@ -412,6 +428,8 @@ function requestRoom(action: () => void): void {
   action();
 }
 
+soloButton.addEventListener("click", () =>
+  requestRoom(() => socket.emit("room:create", "solo", nicknameInput.value.trim(), preferredSurface, preferredCar)));
 practiceButton.addEventListener("click", () =>
   requestRoom(() => socket.emit("room:create", "practice", nicknameInput.value.trim(), preferredSurface, preferredCar)));
 createButton.addEventListener("click", () =>

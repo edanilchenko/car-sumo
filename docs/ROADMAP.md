@@ -180,3 +180,10 @@ The game is accessible through a public URL.
 
 - [x] Practice drivers choose Compact, Niva or Heavy SUV from the room panel. The other two classes become targets, and practice restarts on the spot.
 - [x] The choice carries over to Reset practice and newly created rooms. Tests cover the target set, colors, revival after elimination, invalid classes and the creator's initial car.
+
+## Solo vs bots
+
+- [x] Add a private solo lobby, car and surface selection, and a one-click start.
+- [x] Run three server-controlled cars with steering, braking, boost and recovery.
+- [x] Resolve the round on victory, elimination or draw, then allow a rematch.
+- [x] Test room isolation, driving, collisions, replay and cleanup.

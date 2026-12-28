@@ -28,7 +28,7 @@ function publishRoom(room: GameRoom | undefined): void {
   const target = io.to(room.code);
   target.emit("room:state", state);
 
-  if (state.mode !== "multiplayer") {
+  if (state.mode === "practice") {
     return;
   }
   if (state.matchState === "COUNTDOWN" && state.countdown !== null &&

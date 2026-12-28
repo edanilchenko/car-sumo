@@ -4,6 +4,7 @@ import {
   type ArenaSurface, type InputState, type MatchState, type RoomMode, type RoomPlayer,
   type RoomState, type RoundResult, type VehicleClass, type VehicleImpact, type WorldSnapshot,
 } from "@car-sumo/shared";
+import { driveBot } from "./bots.js";
 import { validateInput } from "./input.js";
 import { ArenaWorld } from "./physics.js";
 
@@ -44,6 +45,8 @@ export class GameRoom {
   private readonly members = new Map<string, Member>();
   private readonly inputs = new Map<string, InputState>();
 
+  private readonly bots = new Map<string, RoomPlayer & { stuckSteps: number }>();
+  private botTick = 0;
   private matchState: MatchState;
   private round = 0;
   private countdown: number | null = null;
@@ -53,10 +56,23 @@ export class GameRoom {
 
   constructor(readonly code: string, readonly mode: RoomMode, private surface: ArenaSurface = DEFAULT_SURFACE) {
     this.matchState = mode === "practice" ? "PLAYING" : "LOBBY";
+    if (mode === "solo") {
+      CAR_ORDER.forEach((carId, index) => {
+        const id = `bot-${carId}`;
+        this.bots.set(id, {
+          id, carId, name: ["Bolt", "Drift", "Tank"][index], stuckSteps: 0,
+          color: PLAYER_COLORS[index + 1], alive: false, ready: true,
+        });
+      });
+    }
   }
 
   get playerCount(): number {
     return this.members.size;
+  }
+
+  private drivers(): RoomPlayer[] {
+    return [...this.members.values(), ...this.bots.values()];
   }
 
   get canJoin(): boolean {
@@ -65,7 +81,7 @@ export class GameRoom {
 
   addPlayer(id: string, nickname = "", preferredCar?: VehicleClass): boolean {
     if (this.members.has(id) ||
-      this.playerCount >= (this.mode === "practice" ? 1 : MAX_PLAYERS) ||
+      this.playerCount >= (this.mode === "multiplayer" ? MAX_PLAYERS : 1) ||
       (this.mode === "multiplayer" && !this.canJoin)) {
       return false;
     }
@@ -131,7 +147,7 @@ export class GameRoom {
 
   selectCar(id: string, value: unknown): string | undefined {
     const member = this.members.get(id);
-    if (!member || (this.mode === "multiplayer" && !this.canJoin)) {
+    if (!member || (this.mode !== "practice" && this.matchState !== "LOBBY")) {
       return "Cars can be selected in the lobby.";
     }
     if (!validCar(value)) {
@@ -165,7 +181,7 @@ export class GameRoom {
     if (this.members.keys().next().value !== id) {
       return "Only the host can change the arena surface.";
     }
-    if (!this.canJoin) {
+    if (this.matchState !== "LOBBY") {
       return "The arena surface can be changed in the lobby.";
     }
     if (this.surface !== value) {
@@ -194,13 +210,14 @@ export class GameRoom {
     if (this.members.keys().next().value !== id) {
       return "Only the host can start a match.";
     }
-    if (!this.canJoin) {
+    if (this.matchState !== "LOBBY") {
       return "The match is already underway.";
     }
-    if (this.playerCount < MATCH.minPlayers) {
+    const drivers = this.drivers();
+    if (drivers.length < MATCH.minPlayers) {
       return "At least two players are required.";
     }
-    if (Array.from(this.members.values()).some((member) => !member.ready)) {
+    if (this.mode === "multiplayer" && Array.from(this.members.values()).some((member) => !member.ready)) {
       return "All players must be ready.";
     }
 
@@ -218,7 +235,12 @@ export class GameRoom {
       member.lastInputAt = -Infinity;
     }
 
-    this.world.reset(Array.from(this.members.values(), ({ id, carId, color }) => ({ id, carId, color })), this.surface);
+    this.botTick = 0;
+    for (const bot of this.bots.values()) {
+      bot.alive = true;
+      bot.stuckSteps = 0;
+    }
+    this.world.reset(drivers, this.surface);
     return undefined;
   }
 
@@ -243,6 +265,20 @@ export class GameRoom {
     member.lastSequence = input.sequence;
     member.lastInputAt = now;
     return true;
+  }
+
+  private updateBotInputs(): void {
+    const cars = this.world.snapshots().filter((car) => car.alive && car.position.y >= 0);
+    for (const car of cars) {
+      const bot = this.bots.get(car.id);
+      if (bot) {
+        const { input, boost } = driveBot(bot, car, cars, this.surface);
+        this.inputs.set(car.id, input);
+        if (boost) {
+          this.world.requestBoost(car.id);
+        }
+      }
+    }
   }
 
   step(now: number): StepResult {
@@ -280,34 +316,41 @@ export class GameRoom {
       }
     }
 
+    if (this.mode === "solo" && this.botTick++ % (SIMULATION.tickRate / SIMULATION.inputRate) === 0) {
+      this.updateBotInputs();
+    }
+
     this.elapsedMs += 1000 / SIMULATION.tickRate;
     const eliminated = this.world.step(this.inputs);
     const impacts = this.world.drainImpacts();
     for (const id of eliminated) {
-      const member = this.members.get(id);
+      const member = this.members.get(id) ?? this.bots.get(id);
       if (member) {
         member.alive = false;
       }
       this.inputs.delete(id);
     }
 
-    if (this.mode === "multiplayer" && eliminated.length > 0) {
+    if (this.mode !== "practice" && eliminated.length > 0) {
       this.finishIfNeeded(now);
     }
     return { eliminated, impacts, stateChanged: eliminated.length > 0 };
   }
 
   private finishIfNeeded(now: number): void {
-    const alive = Array.from(this.members.values()).filter((member) => member.alive);
-    if (alive.length > 1) {
+    const alive = this.drivers().filter((member) => member.alive);
+    // End solo when the driver is out, even if several bots survived the same tick.
+    const soloLoss = this.mode === "solo" && alive.every((driver) => this.bots.has(driver.id));
+    if (alive.length > 1 && !soloLoss) {
       return;
     }
 
+    const winner = alive.length === 1 ? alive[0] : undefined;
     this.matchState = "FINISHED";
     this.result = {
       round: this.round,
-      winnerId: alive[0]?.id ?? null,
-      winnerName: alive[0]?.name ?? null,
+      winnerId: winner?.id ?? null,
+      winnerName: winner?.name ?? null,
     };
     this.phaseDeadline = now + MATCH.resultDurationMs;
     this.inputs.clear();
@@ -320,6 +363,9 @@ export class GameRoom {
     this.result = null;
     this.inputs.clear();
     this.world.reset([]);
+    for (const bot of this.bots.values()) {
+      bot.alive = false;
+    }
 
     for (const member of this.members.values()) {
       member.ready = false;
@@ -330,7 +376,7 @@ export class GameRoom {
   }
 
   state(): RoomState {
-    const players = Array.from(this.members.values(), ({ id, name, carId, color, alive, ready }) => ({
+    const players = this.drivers().map(({ id, name, carId, color, alive, ready }) => ({
       id, name, carId, color, alive, ready,
     }));
     return {
@@ -360,6 +406,7 @@ export class GameRoom {
 
   dispose(): void {
     this.members.clear();
+    this.bots.clear();
     this.inputs.clear();
     this.world.dispose();
   }
@@ -384,7 +431,7 @@ export class RoomManager {
   create(id: string, mode: unknown, nickname: unknown = "", requestedSurface?: unknown,
     requestedCar?: unknown): RoomResult {
     const surface = requestedSurface ?? DEFAULT_SURFACE;
-    if (mode !== "practice" && mode !== "multiplayer") {
+    if (mode !== "practice" && mode !== "solo" && mode !== "multiplayer") {
       return { ok: false, error: "Invalid room type." };
     }
     if (!validNickname(nickname)) {

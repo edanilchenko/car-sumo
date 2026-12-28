@@ -207,6 +207,19 @@ kbd {
   opacity: 0.45;
 }
 
+#solo-button {
+  width: 100%;
+  margin-bottom: 7px;
+  font-weight: 700;
+  color: #102d29;
+  background: #81e2b7;
+  border-color: #adf2d4;
+}
+
+#solo-button:hover:not(:disabled) {
+  background: #a7f2cf;
+}
+
 #create-button {
   background: #db783b;
   border-color: #ef9b64;
@@ -699,6 +712,6 @@ kbd {
 }
 @media (max-width: 520px) {
   .surface-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .lobby-panel { top: 365px; }
+  .lobby-panel { top: 405px; }
   .game-hud { width: 192px; }
 }

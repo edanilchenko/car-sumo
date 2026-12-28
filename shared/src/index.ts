@@ -147,7 +147,7 @@ export interface PlayerSnapshot {
   alive: boolean;
 }
 
-export type RoomMode = "practice" | "multiplayer";
+export type RoomMode = "practice" | "solo" | "multiplayer";
 export type MatchState = "LOBBY" | "COUNTDOWN" | "PLAYING" | "FINISHED";
 
 export interface RoundResult {
